@@ -77,6 +77,75 @@ fn note_count(root: &Path) -> usize {
 }
 
 #[test]
+fn deadline_capacity_counts_each_dates_work_windows_and_skips_days_off() {
+    let (_dir, service) = fixture();
+    let today = "2025-11-26".parse().unwrap();
+    let tomorrow = "2025-11-27".parse().unwrap();
+    let start = clock("2025-11-26T09:00:00+08:00");
+    let task = create(
+        &service,
+        "Write",
+        serde_json::from_value(serde_json::json!({
+            "type":"task","importance":90,"initial_estimate_minutes":150,
+            "due_at":"2025-11-27T16:00:00+08:00"
+        }))
+        .unwrap(),
+    );
+    let interval = |date, first, last| Interval {
+        start: clock(&format!("{date}T{first}:00+08:00")),
+        end: clock(&format!("{date}T{last}:00+08:00")),
+    };
+    let save = |date, base, windows| Action::SaveAgenda {
+        date,
+        base,
+        tasks: vec![],
+        slots: Default::default(),
+        routines: Default::default(),
+        budget_minutes: None,
+        work_windows: Some(windows),
+        buffer_minutes: 0,
+    };
+    submit(
+        &service,
+        save(
+            today,
+            None,
+            vec![
+                interval(today, "09:00", "10:00"),
+                interval(today, "14:00", "15:00"),
+            ],
+        ),
+        start,
+    );
+    let available = || {
+        service
+            .catalog()
+            .unwrap()
+            .agenda(today, "Asia/Shanghai", start)
+            .unwrap()
+            .priorities
+            .into_iter()
+            .find(|point| point.task == task)
+            .unwrap()
+            .available_minutes
+    };
+    assert_eq!(available(), None);
+    submit(
+        &service,
+        save(tomorrow, None, vec![interval(tomorrow, "15:30", "17:30")]),
+        start,
+    );
+    assert_eq!(available(), Some(150.0));
+    let catalog = service.catalog().unwrap();
+    let base = catalog
+        .plan(tomorrow)
+        .unwrap()
+        .map(|plan| plan.item.clone());
+    submit(&service, save(tomorrow, base, vec![]), start);
+    assert_eq!(available(), Some(120.0));
+}
+
+#[test]
 fn daily_agenda_repeats_by_date_and_commits_the_selection_once() {
     use pos_productivity::{PlanSlot, RoutineStatus};
     use std::collections::BTreeMap;
