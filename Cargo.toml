@@ -1,3 +1,0 @@
-[workspace]
-members = ["apps/pos-cli", "apps/pos-desktop", "crates/pos-change", "crates/pos-productivity", "crates/pos-vault"]
-resolver = "3"
