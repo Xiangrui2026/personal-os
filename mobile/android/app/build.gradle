@@ -4,6 +4,8 @@ apply plugin: "com.facebook.react"
 
 react { autolinkLibrariesWithApp() }
 
+def buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -14,8 +16,8 @@ android {
         applicationId "com.personalos"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
-        versionName "0.1." + versionCode
+        versionCode = buildNumber
+        versionName = "0.1.${buildNumber}"
     }
 }
 
