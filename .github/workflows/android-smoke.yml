@@ -1,0 +1,53 @@
+name: Android launch check
+on:
+  workflow_run:
+    workflows: ['Android APK']
+    branches: [main]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-smoke.yml', 'checks/android_launch.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launch:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify released package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.tag_name|startswith("android-v"))][0].tag_name')
+          [[ "$tag" =~ ^android-v[0-9.]+$ ]]
+          echo "Testing $tag"
+          gh release download "$tag" --pattern 'PersonalOS.apk*' --repo "$GITHUB_REPOSITORY"
+          sha256sum -c PersonalOS.apk.sha256
+      - name: Start an isolated Android 15 device
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          image="system-images;android-35;google_apis;x86_64"
+          sdkmanager "emulator" "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --name personal_os --package "$image" --device pixel_6 --force
+          "$ANDROID_HOME/emulator/emulator" -avd personal_os -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 240s adb wait-for-device || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 240s bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install PersonalOS.apk
+      - name: Verify React Native, widget registration and the IAM gate
+        run: python3 checks/android_launch.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-login-check
+          path: android-check*.png
+          if-no-files-found: ignore
+          retention-days: 7
