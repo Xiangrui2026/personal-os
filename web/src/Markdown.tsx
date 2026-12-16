@@ -1,4 +1,11 @@
-import { lazy, Suspense, useDeferredValue, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Bold,
   Italic,
@@ -57,6 +64,14 @@ export function MarkdownEditor({
   const [mode, setMode] = useState<"write" | "both" | "read">("write"),
     [expanded, expand] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const range = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    if (range.current && area.current) {
+      area.current.focus();
+      area.current.setSelectionRange(...range.current);
+      range.current = null;
+    }
+  });
   function insert(start: string, end: string, example: string) {
     const a = area.current;
     if (!a) return;
@@ -66,11 +81,8 @@ export function MarkdownEditor({
     const before = (line && i > 0 && value[i - 1] !== "\n" ? "\n" : "") + start;
     const after =
       end + (line && j < value.length && value[j] !== "\n" ? "\n" : "");
+    range.current = [i + before.length, i + before.length + body.length];
     onChange(value.slice(0, i) + before + body + after + value.slice(j));
-    requestAnimationFrame(() => {
-      a.focus();
-      a.setSelectionRange(i + before.length, i + before.length + body.length);
-    });
   }
   return (
     <div

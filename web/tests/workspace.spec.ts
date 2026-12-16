@@ -51,7 +51,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await button(p, "新建目标").click();
   await p.getByLabel("目标名称").fill("完成课题");
   await button(p, "加粗").click();
-  await p.waitForTimeout(80);
+  await expect(p.getByLabel("富文本正文", { exact: true })).toBeFocused();
   await p
     .getByLabel("富文本正文", { exact: true })
     .pressSequentially("Research");
