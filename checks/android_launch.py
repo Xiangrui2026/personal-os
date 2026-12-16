@@ -18,7 +18,7 @@ def screenshot(name):
     Path("android-check-" + name + ".png").write_bytes(image)
 
 
-def find(pattern, seconds=75):
+def find(pattern, seconds=75, check_rendered=False):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
@@ -37,6 +37,20 @@ def find(pattern, seconds=75):
             subprocess.TimeoutExpired,
         ):
             pass
+        if check_rendered:
+            # Some Android WebView versions withhold the accessibility tree on
+            # credential pages. Read only the blank sign-in form on this fresh device.
+            screenshot("iam")
+            text = subprocess.check_output(
+                ["tesseract", "android-check-iam.png", "stdout", "-l", "chi_sim+eng"],
+                timeout=25,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8")
+            text = re.sub(r"\s+", "", text)
+            if re.search("登录|登録|SignIn", text, re.IGNORECASE) and re.search(
+                "密码|用户名|邮箱|Password", text, re.IGNORECASE
+            ):
+                return
         time.sleep(2)
     screenshot("failure")
     logs = adb("logcat", "-d", "-t", "500")
@@ -67,7 +81,7 @@ def main():
     ).replace("com.personalos/com.personalos.", "com.personalos/.")
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-    find("密码|password|用户名|用户名或邮箱|账号名")
+    find("密码|password|用户名|邮箱|账号名", check_rendered=True)
     screenshot("iam")
     print(
         "Application started, widget registered, IAM sign-in visible. No login attempted."
