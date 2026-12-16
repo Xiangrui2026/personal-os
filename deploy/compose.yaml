@@ -1,0 +1,30 @@
+services:
+  os:
+    image: personal-os:${REVISION:?}
+    entrypoint: ["/personal-os"]
+    working_dir: /
+    user: "65532:65532"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 96m
+    cpus: 0.45
+    pids_limit: 64
+    env_file: [service.env]
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "/personal-os", "--check"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 10s
+      retries: 3
+      timeout: 7s
+    networks:
+      ingress:
+        aliases: [personal-os]
+networks:
+  ingress:
+    external: true
+    name: maggot-iam-ingress

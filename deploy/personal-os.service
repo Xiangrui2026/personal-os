@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy verified Personal OS releases
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/personal-os
+ExecStart=/bin/bash /opt/personal-os/promote.sh
+ExecStartPost=/bin/bash /opt/personal-os/ingress.sh
+TimeoutStartSec=180
