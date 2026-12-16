@@ -315,6 +315,10 @@ def main():
         if icon.exists():
             app.setWindowIcon(QIcon(str(icon)))
             break
+    if sys.argv[1:] == ["--check-login"]:
+        from probe import check_login
+
+        return check_login(app)
     data = Path(
         QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppLocalDataLocation
