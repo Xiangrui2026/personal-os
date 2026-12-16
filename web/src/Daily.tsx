@@ -56,7 +56,7 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
     >
       <Checkbox
         on={r.done}
-        disabled={busy || (r.daily && date > today)}
+        disabled={busy || (r.recurring && date > today)}
         label={(r.done ? "撤销完成 " : "完成 ") + r.title}
         toggle={() => save((b) => toggle(b, r.id, date))}
       />
@@ -73,7 +73,7 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
             </span>
           )}
           <span>
-            {r.daily && <Repeat2 />}
+            {r.recurring && <Repeat2 />}
             {r.caption}
           </span>
           {r.deadline && !r.done && r.deadline <= date && (
@@ -89,7 +89,11 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
         aria-label={"调整 " + r.title}
         title="调整象限与安排"
         onClick={() =>
-          open({ kind: dense && !r.daily ? "schedule" : "row", id: r.id, date })
+          open({
+            kind: dense && !!r.deadline ? "schedule" : "row",
+            id: r.id,
+            date,
+          })
         }
       >
         {dense ? <CalendarClock /> : <MoreHorizontal />}
@@ -122,7 +126,9 @@ function HabitList({ compact = false }: { compact?: boolean }) {
             />
             <button
               className="linebody"
-              onClick={() => open({ kind: "habit", id: r.id })}
+              onClick={() =>
+                open({ kind: r.deadline ? "task" : "habit", id: r.id, date })
+              }
             >
               <strong>{r.title}</strong>
               {!compact && (
@@ -131,7 +137,9 @@ function HabitList({ compact = false }: { compact?: boolean }) {
                     ? "当日已移出，未打卡"
                     : r.done
                       ? "当日已打卡"
-                      : "每日重复"}
+                      : r.deadline
+                        ? "关联循环任务"
+                        : "每日重复"}
                 </small>
               )}
             </button>
@@ -158,7 +166,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
                 <X />
               </button>
             )}
-            {!compact && (
+            {!compact && !r.deadline && (
               <button
                 className="text-btn"
                 onClick={() =>

@@ -44,6 +44,15 @@ pub struct Task {
     deadline: NaiveDate,
     done: bool,
     finished: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repeat: Option<Repeat>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Repeat {
+    since: NaiveDate,
+    until: Option<NaiveDate>,
+    time: String,
+    check: bool,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Plan {
@@ -190,6 +199,9 @@ impl Board {
                     && title(&t.title)
                     && groups.contains(&t.group)
                     && t.done == t.finished.is_some()
+                    && t.repeat.as_ref().is_none_or(|r| {
+                        !t.done && clock(&r.time) && r.until.is_none_or(|d| d > r.since)
+                    })
             })
             && self.plans.iter().all(|p| {
                 tasks.contains(&p.task) && clock(&p.time) && plans.insert((&p.task, p.date))
@@ -201,7 +213,7 @@ impl Board {
                     && h.until.is_none_or(|d| d >= h.since)
             })
             && self.ticks.iter().all(|t| {
-                habits.contains(&t.habit)
+                (habits.contains(&t.habit) || tasks.contains(&t.habit))
                     && matches!(t.status.as_str(), "done" | "skip")
                     && ticks.insert((&t.habit, t.date))
             })
@@ -214,6 +226,7 @@ impl Board {
             && self.logs.iter().all(|l| {
                 add(&l.id)
                     && title(&l.title)
+                    && l.item.as_ref().is_none_or(|v| title(v) && v.len() <= 64)
                     && stamp(l.start)
                     && l.end.is_none_or(|end| stamp(end) && end >= l.start)
             })

@@ -15,6 +15,12 @@ export type Task = {
   deadline: string;
   done: boolean;
   finished: string | null;
+  repeat?: {
+    since: string;
+    until: string | null;
+    time: string;
+    check: boolean;
+  } | null;
 };
 export type Plan = { task: string; date: string; time: string };
 export type Habit = {
@@ -74,6 +80,7 @@ export type Row = {
   title: string;
   done: boolean;
   daily: boolean;
+  recurring: boolean;
   time: string;
   deadline: string | null;
   caption: string;
@@ -218,27 +225,81 @@ export function span(date: string, kind: Period) {
     key: kind + ":" + start,
   };
 }
-export function habitRows(b: Board, date: string, showSkipped = false): Row[] {
+export function inRange(rule: Pick<Habit, "since" | "until">, date: string) {
+  return rule.since <= date && (!rule.until || date < rule.until);
+}
+export function statusFor(b: Board, item: string, date: string) {
+  return b.ticks.find((v) => v.habit === item && v.date === date)?.status;
+}
+export function doneOn(b: Board, task: Task, date: string) {
+  return task.repeat ? statusFor(b, task.id, date) === "done" : task.done;
+}
+// Repeating tasks use the same per-day state as check-ins. A plan overrides one day only.
+function agenda(
+  b: Board,
+  date: string,
+  calendar: boolean,
+  today: string,
+  showSkipped: boolean,
+): Row[] {
   const states = new Map(
     b.ticks.filter((t) => t.date === date).map((t) => [t.habit, t.status]),
   );
-  return b.habits
-    .filter(
-      (h) =>
-        h.since <= date &&
-        (!h.until || h.until > date) &&
-        (showSkipped || states.get(h.id) !== "skip"),
+  const plan = new Map(
+    b.plans.filter((p) => p.date === date).map((p) => [p.task, p]),
+  );
+  const groups = new Map(b.groups.map((g) => [g.id, g.title]));
+  const items: Row[] = [];
+  for (const t of b.tasks) {
+    const explicit = plan.get(t.id);
+    const rule = t.repeat;
+    const scheduled = !!explicit || !!(rule && inRange(rule, date));
+    if (rule && !showSkipped && states.get(t.id) === "skip") continue;
+    if (
+      !scheduled &&
+      (calendar ||
+        rule ||
+        !(
+          t.finished === date ||
+          (!t.done &&
+            (t.deadline === date || (date === today && t.deadline < date)))
+        ))
     )
-    .map((h) => ({
+      continue;
+    items.push({
+      id: t.id,
+      title: t.title,
+      time: explicit?.time ?? rule?.time ?? "",
+      daily: !!rule?.check,
+      recurring: !!rule,
+      done: rule ? states.get(t.id) === "done" : t.done,
+      deadline: t.deadline,
+      scheduled,
+      caption:
+        (groups.get(t.group) ?? "") +
+        (rule?.check ? " · 打卡" : rule ? " · 每日" : ""),
+    });
+  }
+  for (const h of b.habits) {
+    if (!inRange(h, date) || (!showSkipped && states.get(h.id) === "skip"))
+      continue;
+    items.push({
       id: h.id,
       title: h.title,
       time: h.time,
       daily: true,
+      recurring: true,
       done: states.get(h.id) === "done",
       deadline: null,
       caption: "每日打卡",
       scheduled: true,
-    }));
+    });
+  }
+  return items.sort(
+    (a, b) =>
+      Number(a.done) - Number(b.done) ||
+      (a.time || "99").localeCompare(b.time || "99"),
+  );
 }
 export function rows(
   b: Board,
@@ -246,34 +307,10 @@ export function rows(
   calendar = false,
   today = day(),
 ): Row[] {
-  const plan = new Map(
-    b.plans.filter((p) => p.date === date).map((p) => [p.task, p.time]),
-  );
-  const groups = new Map(b.groups.map((g) => [g.id, g.title]));
-  const items = b.tasks
-    .filter(
-      (t) =>
-        plan.has(t.id) ||
-        (!calendar &&
-          (t.finished === date ||
-            (!t.done &&
-              (t.deadline === date || (date === today && t.deadline < date))))),
-    )
-    .map((t) => ({
-      id: t.id,
-      title: t.title,
-      time: plan.get(t.id) ?? "",
-      daily: false,
-      done: t.done,
-      deadline: t.deadline,
-      caption: groups.get(t.group) ?? "",
-      scheduled: plan.has(t.id),
-    }));
-  return [...items, ...habitRows(b, date)].sort(
-    (a, b) =>
-      Number(a.done) - Number(b.done) ||
-      (a.time || "99").localeCompare(b.time || "99"),
-  );
+  return agenda(b, date, calendar, today, false);
+}
+export function habitRows(b: Board, date: string, showSkipped = false) {
+  return agenda(b, date, true, date, showSkipped).filter((r) => r.daily);
 }
 export function tick(
   b: Board,
@@ -286,20 +323,11 @@ export function tick(
 }
 export function toggle(b: Board, item: string, date: string) {
   const t = b.tasks.find((t) => t.id === item);
-  if (t) {
+  if (t && !t.repeat) {
     t.done = !t.done;
     t.finished = t.done ? day() : null;
   } else
-    tick(
-      b,
-      item,
-      date,
-      b.ticks.some(
-        (v) => v.habit === item && v.date === date && v.status === "done",
-      )
-        ? null
-        : "done",
-    );
+    tick(b, item, date, statusFor(b, item, date) === "done" ? null : "done");
 }
 export function schedule(b: Board, task: string, date: string, time: string) {
   b.plans = b.plans.filter((p) => p.task !== task || p.date !== date);

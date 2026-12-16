@@ -4,6 +4,9 @@ import { X, Square, CalendarPlus, Play, Trash2, Pencil } from "lucide-react";
 import { useOS } from "./ui";
 import {
   id,
+  add,
+  inRange,
+  statusFor,
   plain,
   rich,
   quadrant,
@@ -46,12 +49,14 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   const [switching, switchTo] = useState<{
     title: string;
     note: string;
+    item: string | null;
   } | null>(null);
   const [doc, update] = useState(plain(goal?.body ?? idea?.body ?? rich()));
   const [note, setNote] = useState(log?.note ?? "");
   const [selected, choose] = useState(
     item ?? b.tasks.find((t) => !t.done)?.id ?? "",
   );
+  const [repeat, setRepeat] = useState(!!task?.repeat);
   const [planDate, onDate] = useState(date);
   const [selectedGroup, chooseGroup] = useState(
     task?.group ?? m.parent ?? b.groups[0]?.id ?? "",
@@ -97,6 +102,13 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     if (kind === "idea" && !plain(doc).trim()) return fail("先写下一点想法吧");
     if (kind === "task" && !selectedGroup && !val("newGroup"))
       return fail("请先填写任务组");
+    if (
+      kind === "task" &&
+      repeat &&
+      val("through") &&
+      val("through") < val("since")
+    )
+      return fail("循环结束日期不能早于开始日期");
     if (kind === "schedule" && !selected) return fail("请先选择任务");
     if (kind === "examples" && b.tasks.length) return fail("工作空间已有内容");
     await complete(
@@ -134,6 +146,14 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               title: name,
               group: gr,
               deadline: val("deadline"),
+              repeat: repeat
+                ? {
+                    since: val("since"),
+                    until: val("through") ? add(val("through"), 1) : null,
+                    time: val("time"),
+                    check: data.has("check"),
+                  }
+                : null,
             };
             if (task)
               Object.assign(
@@ -141,12 +161,22 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 obj,
               );
             else board.tasks.push({ ...obj, done: false, finished: null });
-            if (val("date")) schedule(board, key, val("date"), val("time"));
+            if (repeat && task?.finished) {
+              tick(board, key, task.finished, "done");
+              Object.assign(
+                board.tasks.find((x) => x.id === key)!,
+                { done: false, finished: null },
+              );
+            }
+            if (!repeat && val("date"))
+              schedule(board, key, val("date"), val("time"));
             if (m.q !== undefined) rank(board, key, val("date") || date, m.q);
             break;
           }
           case "schedule":
             schedule(board, selected, planDate, val("time"));
+            if (statusFor(board, selected, planDate) === "skip")
+              tick(board, selected, planDate, null);
             break;
           case "habit": {
             const obj = { id: key, title: name, time: val("time") };
@@ -164,10 +194,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             break;
           case "activity": {
             const note = String(data.get("note") ?? "");
+            const linked = val("item") || null;
             if (log && !switching)
               Object.assign(
                 board.logs.find((x) => x.id === log.id)!,
-                { title: name, note },
+                { title: name, note, item: linked },
               );
             else {
               if (active)
@@ -179,6 +210,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               board.logs.push({
                 id: id(),
                 title: name,
+                item: linked,
                 note,
                 start: now,
                 end: null,
@@ -194,6 +226,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             if (task) {
               board.tasks = board.tasks.filter((t) => t.id !== item);
               board.plans = board.plans.filter((p) => p.task !== item);
+              board.ticks = board.ticks.filter((t) => t.habit !== item);
+              for (const l of board.logs) if (l.item === item) l.item = null;
               board.choices = board.choices.filter((c) => c.item !== item);
             }
             if (goal) {
@@ -253,6 +287,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   const agenda = b.plans.find(
     (p) => p.task === selected && p.date === planDate,
   );
+  const rule = b.tasks.find((t) => t.id === selected)?.repeat;
+  const repeated = !!rule && inRange(rule, planDate);
   return (
     <dialog ref={ref} onCancel={() => open(null)} aria-label={title}>
       <form onSubmit={submit} onChange={() => fail("")}>
@@ -334,7 +370,44 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 </label>
               )}
               {dField("截止日期", "deadline", task?.deadline ?? date)}
-              {!task && (
+              <div className="split">
+                <label className="tick-option">
+                  <input
+                    type="checkbox"
+                    checked={repeat}
+                    onChange={(e) => setRepeat(e.target.checked)}
+                  />
+                  每日循环
+                </label>
+                {repeat && (
+                  <label className="tick-option">
+                    <input
+                      type="checkbox"
+                      name="check"
+                      defaultChecked={task?.repeat?.check}
+                    />
+                    加入每日打卡
+                  </label>
+                )}
+              </div>
+              {repeat && (
+                <>
+                  <div className="split">
+                    {dField("循环开始", "since", task?.repeat?.since ?? date)}
+                    {dField(
+                      "循环至（可选）",
+                      "through",
+                      task?.repeat?.until ? add(task.repeat.until, -1) : "",
+                      false,
+                    )}
+                  </div>
+                  {timeField(task?.repeat?.time)}
+                  <small>
+                    每天独立完成，留空结束日期将持续循环。截止日期只作提醒。
+                  </small>
+                </>
+              )}
+              {!task && !repeat && (
                 <div className="split">
                   {dField("安排日期", "date", date, false)}
                   {timeField()}
@@ -381,14 +454,22 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     onChange={(e) => onDate(e.target.value)}
                   />
                 </label>
-                <div key={planDate + selected}>{timeField(agenda?.time)}</div>
+                <div key={planDate + selected}>
+                  {timeField(agenda?.time ?? (repeated ? rule.time : ""))}
+                </div>
               </div>
-              {agenda && (
+              {repeated && (
+                <small>
+                  循环任务只调整所选日期。保存可恢复已移出的当天安排。
+                </small>
+              )}
+              {(agenda || repeated) && (
                 <button
                   type="button"
                   className="danger"
                   onClick={() =>
                     complete((w) => {
+                      if (repeated) tick(w, selected, planDate, "skip");
                       w.plans = w.plans.filter(
                         (p) => p.task !== selected || p.date !== planDate,
                       );
@@ -440,7 +521,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   className="btn"
                   onClick={() =>
                     open({
-                      kind: target.daily ? "habit" : "task",
+                      kind: task ? "task" : "habit",
                       id: item,
                       date,
                     })
@@ -449,7 +530,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   <Pencil />
                   编辑
                 </button>
-                {!target.daily && (
+                {task && (
                   <button
                     type="button"
                     className="btn"
@@ -485,7 +566,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   开始计时
                 </button>
               </div>
-              {target.daily && (
+              {target.recurring && (
                 <button
                   type="button"
                   className="danger"
@@ -496,7 +577,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     )
                   }
                 >
-                  移出当天日程，不打卡
+                  {target.daily ? "移出当天日程，不打卡" : "移出当天日程"}
                 </button>
               )}
             </>
@@ -508,6 +589,27 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 switching ? "" : log?.title,
                 "例如，整理阅读笔记",
               )}
+              <label>
+                关联任务
+                <select
+                  name="item"
+                  defaultValue={switching ? "" : (log?.item ?? "")}
+                  onChange={(e) => {
+                    const field = e.target.form?.elements.namedItem(
+                      "name",
+                    ) as HTMLInputElement | null;
+                    if (field && !field.value.trim() && e.target.value)
+                      field.value = e.target.selectedOptions[0].text;
+                  }}
+                >
+                  <option value="">不关联</option>
+                  {[...b.tasks, ...b.habits].map((t) => (
+                    <option value={t.id} key={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <span>随笔</span>
               <MarkdownEditor
                 label="随笔"
@@ -529,6 +631,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                           String(data.get("name") || log.title).trim() ||
                           log.title,
                         note: String(data.get("note") || ""),
+                        item: String(data.get("item") || "") || null,
                       });
                     }}
                   >
@@ -542,6 +645,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                       complete((w) => {
                         const l = w.logs.find((x) => x.id === log.id)!;
                         l.end = Date.now();
+                        l.item = String(form.get("item") ?? "") || null;
                         l.note = String(form.get("note") ?? "");
                         l.title =
                           String(form.get("name") ?? "").trim() || l.title;

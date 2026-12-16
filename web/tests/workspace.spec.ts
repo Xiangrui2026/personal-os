@@ -273,3 +273,43 @@ test("timeline shows colored task segments and per-task percentages", async ({
   await expect(p.getByText("33.3%")).toBeVisible();
   await p.screenshot({ path: "test-results/time.png" });
 });
+test("a repeating task shares check-in state and a linked timer, once per day", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("练琴");
+  await p.getByLabel("每日循环").check();
+  await p.getByLabel("加入每日打卡").check();
+  await p.getByLabel("时间（可选）").fill("09:20");
+  await save(p);
+  await button(p, "日历").click();
+  await expect(p.locator(".daylist").getByText("练琴")).toHaveCount(1);
+  await p.getByLabel("完成 练琴").click();
+  await expect(p.getByLabel("撤销完成 练琴")).toBeVisible();
+  await p.goto("/#habits");
+  await expect(p.getByText("当日已打卡")).toBeVisible();
+  await button(p, "后一天").click();
+  await expect(p.getByLabel("打卡 练琴")).toBeDisabled();
+  await button(p, "移出当天 练琴").click();
+  await expect(p.getByText("当日已移出，未打卡")).toBeVisible();
+  await button(p, "前一天").click();
+  await expect(p.getByText("当日已打卡")).toBeVisible();
+  await button(p, "记录时间").click();
+  await p.getByLabel("关联任务").selectOption({ label: "练琴" });
+  await expect(p.getByLabel("活动名称")).toHaveValue("练琴");
+  await button(p, "开始计时").click();
+  await p.locator(".timer.live").click();
+  await p.getByLabel("随笔", { exact: true }).fill("练了音阶");
+  await button(p, "切换活动").click();
+  await p.getByLabel("活动名称").fill("喝水");
+  await button(p, "开始计时").click();
+  await expect(p.getByRole("dialog")).not.toBeVisible();
+  const { board: b } = await (await request.get("/api/board")).json();
+  expect(b.logs[0]).toMatchObject({ item: b.tasks[0].id, note: "练了音阶" });
+  expect(b.logs[0].end).toBe(b.logs[1].start);
+  expect(b.logs[1].item).toBeNull();
+  expect(rows(b, add(day(), 1), true)).toHaveLength(0);
+  expect(rows(b, add(day(), 2), true)[0].done).toBe(false);
+});

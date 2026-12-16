@@ -1753,3 +1753,18 @@ dialog:has(.expanded) {
     width: 27px;
   }
 }
+form label.tick-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  min-height: 32px;
+}
+.tick-option input {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #245fe4;
+}

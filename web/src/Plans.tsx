@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 import {
   add,
+  doneOn,
+  inRange,
+  statusFor,
   month,
   rows,
   short,
@@ -26,7 +29,9 @@ import { RichView } from "./Markdown";
 
 function GroupCard({ group }: { group: Group }) {
   const { board, open, today, save } = useOS();
-  const items = board.tasks.filter((t) => t.group === group.id),
+  const items = board.tasks
+      .filter((t) => t.group === group.id)
+      .map((t) => ({ ...t, done: doneOn(board, t, today) })),
     done = items.filter((t) => t.done).length;
   const goal = board.goals.find((g) => g.id === group.goal);
   return (
@@ -55,6 +60,14 @@ function GroupCard({ group }: { group: Group }) {
         <div className={"taskline" + (t.done ? " finished" : "")} key={t.id}>
           <Checkbox
             on={t.done}
+            disabled={
+              !!t.repeat &&
+              ((!inRange(t.repeat, today) &&
+                !board.plans.some(
+                  (p) => p.task === t.id && p.date === today,
+                )) ||
+                statusFor(board, t.id, today) === "skip")
+            }
             label={"完成 " + t.title}
             toggle={() => save((b) => toggle(b, t.id, today))}
           />
@@ -67,6 +80,7 @@ function GroupCard({ group }: { group: Group }) {
               <span className={t.deadline < today && !t.done ? "late" : ""}>
                 <Flag />
                 {t.deadline} 截止
+                {t.repeat && (t.repeat.check ? " · 每日打卡" : " · 每日循环")}
               </span>
             </div>
           </button>
@@ -91,7 +105,7 @@ function GroupCard({ group }: { group: Group }) {
 }
 
 export function Plans() {
-  const { board: b, open } = useOS();
+  const { board: b, open, today } = useOS();
   const [goal, setGoal] = useState("");
   const filter = b.goals.find((g) => g.id === goal);
   const groups = b.groups.filter((g) =>
@@ -106,10 +120,11 @@ export function Plans() {
           " 个目标 · " +
           b.groups.length +
           " 个任务组 · " +
-          b.tasks.filter((t) => t.done).length +
+          b.tasks.filter((t) => doneOn(b, t, today)).length +
           "/" +
           b.tasks.length +
-          " 项完成"
+          " 项完成" +
+          (b.tasks.some((t) => t.repeat) ? "（循环任务按今天统计）" : "")
         }
       >
         <button className="btn" onClick={() => open({ kind: "goal" })}>
@@ -256,7 +271,9 @@ export function Calendar() {
                   {tasks.slice(0, 2).map((t) => (
                     <span
                       key={t.id}
-                      className={t.done ? "complete" : t.daily ? "repeat" : ""}
+                      className={
+                        t.done ? "complete" : t.recurring ? "repeat" : ""
+                      }
                     >
                       {t.title}
                     </span>

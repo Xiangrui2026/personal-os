@@ -7,7 +7,7 @@ function groupId(l: Log) {
   return l.item ?? "free:" + l.title.trim().toLowerCase();
 }
 
-export function breakdown(items: Part[]) {
+export function breakdown(items: Part[], titles = new Map<string, string>()) {
   const groups = new Map<
     string,
     { title: string; total: number; color: string }
@@ -25,7 +25,7 @@ export function breakdown(items: Part[]) {
         hue = (hue + 150) % 360;
       used.add(Math.floor(hue / 30));
       groups.set(key, {
-        title: l.title,
+        title: titles.get(key) ?? l.title,
         total: 0,
         color: "hsl(" + hue + " 65% 46%)",
       });
@@ -49,8 +49,11 @@ export function TimeChart({
   items: Part[];
   compact?: boolean;
 }) {
-  const { date, open } = useOS();
-  const { groups, parts, total } = breakdown(items);
+  const { date, open, board } = useOS();
+  const { groups, parts, total } = breakdown(
+    items,
+    new Map([...board.tasks, ...board.habits].map((t) => [t.id, t.title])),
+  );
   const time = midnight(date);
   return (
     <section

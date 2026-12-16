@@ -1,6 +1,6 @@
 # Personal OS 当前状态
 
-阶段：[第一版](v1.md) 网页和 Rust 服务已部署，正在迭代 Markdown、时间分析、复盘和两个原生客户端。每次阶段结束、交接或压缩上下文前更新本页。
+阶段：[第一版](v1.md) 持续交付。Web 与 Rust 正在运行，Android 在云端构建。
 
 ## 目标
 
@@ -22,9 +22,16 @@
 - 默认 DeepSeek，可选 OpenAI 或第三方兼容服务。各用户自带 API Key。云端自动执行日、周、月、季度、年复盘，覆盖全部业务记录并在每日看板显示日报。
 - [GitHub 仓库](https://github.com/Xiangrui2026/personal-os) 公开，已接入 IAM 与 Caddy。不得提交生产凭据。Android 只在 GitHub Actions 编译签名发布，不在本机安装 Android 工具链。
 - [Web CI/CD](https://github.com/Xiangrui2026/personal-os/actions/runs/49827504438) 已部署 7490b65。HTTPS 首页、健康检查、IAM 表单 200，匿名业务接口 401。
-
 - 已将 Personal OS 健康检查注册到 [状态页](https://status.shitpool.click)，连续 4 次在线。
 - 三端支持 Markdown 富文本和公式、逐主题日记模板、分色时间条和每日时长占比。Windows 另需 Sync to Obsidian，把日记和日报写到用户选定的日记目录。
+
+- 每个任务可每日循环、可选加入打卡；同日只出现一次，计时可关联任务。复盘涵盖全部记录，主提示词随系统维护，个人另设补充提示词。
+- 登录尽量持久。IAM 的「信任此设备」允许 5 天，否则 30 分钟，Personal OS 沿用 IAM 截止时间。
+
+- 固定时段任务到点自动计时，支持任务关联与每日独立打卡。提供个人 AccessToken 和 AI 可调用的 CLI。用户确认范围至此收住。
+- 每部分验证、检查暂存差异后单独提交和推送。已配置 GitHub 官方 SSH 443 通道以应对 HTTPS 间歇超时。
+
+- 长会话已部署，服务端自动测试覆盖重启恢复和登出撤销。每日循环与打卡共用逐日状态，时间记录可挂任务，Rust 8 项和工作台 9 项测试通过。
 
 ## 未决问题
 
@@ -33,4 +40,4 @@
 
 ## 下一步
 
-Markdown 编辑、公式、主题模板与历史保留已通过 7 项浏览器与业务测试，Rust 7 项测试通过。下一步分批验证和推送时间与复盘功能，跟进 Android 云端发布，完成 Qt 客户端和临时 Vault 验证。
+跟进 GitHub Actions 云端 APK，开发固定任务自动计时、全量日报、CLI、Qt 和临时 Vault 测试。
