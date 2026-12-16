@@ -21,6 +21,8 @@ pub struct Board {
     pub ideas: Vec<Idea>,
     pub diary: Vec<Entry>,
     pub topics: Vec<String>,
+    #[serde(default)]
+    pub templates: std::collections::BTreeMap<String, String>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Goal {
@@ -100,6 +102,9 @@ fn stamp(n: i64) -> bool {
     (946684800000..4102444800000).contains(&n)
 }
 fn rich(v: &Value, level: usize) -> bool {
+    if level == 0 && v.is_string() {
+        return true;
+    }
     if level > 12 {
         return false;
     }
@@ -139,6 +144,9 @@ fn rich(v: &Value, level: usize) -> bool {
     })
 }
 pub fn plain(v: &Value) -> String {
+    if let Some(text) = v.as_str() {
+        return text.to_owned();
+    }
     if let Some(text) = v["text"].as_str() {
         return text.to_owned();
     }
@@ -214,6 +222,7 @@ impl Board {
                     && !plain(&i.body).trim().is_empty()
             })
             && self.topics.iter().all(|s| title(s))
+            && self.templates.keys().all(|k| title(k))
             && self
                 .diary
                 .iter()

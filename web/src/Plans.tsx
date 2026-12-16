@@ -22,7 +22,7 @@ import {
 } from "./model";
 import { Checkbox, Empty, Progress, Section, useOS } from "./ui";
 import { TaskLine } from "./Daily";
-import { RichView } from "./Forms";
+import { RichView } from "./Markdown";
 
 function GroupCard({ group }: { group: Group }) {
   const { board, open, today, save } = useOS();

@@ -51,7 +51,10 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await button(p, "新建目标").click();
   await p.getByLabel("目标名称").fill("完成课题");
   await button(p, "加粗").click();
-  await p.locator(".tiptap").pressSequentially("Research");
+  await p.waitForTimeout(80);
+  await p
+    .getByLabel("富文本正文", { exact: true })
+    .pressSequentially("Research");
   await save(p);
   await button(p, "完成课题").click();
   await expect(
@@ -111,24 +114,26 @@ test("daily skip, restore and timer across clients", async ({
   const next = await context.newPage();
   await next.goto("/#timeline");
   await next.locator(".timer.live").click();
-  await next.getByLabel("随笔").fill("读完第一章");
+  await next.getByLabel("随笔", { exact: true }).fill("读完第一章");
   await button(next, "结束并保存").click();
   await expect(next.getByText("读完第一章")).toBeVisible();
 });
 test("ideas and diary persist across clients", async ({ page: p, context }) => {
   await p.goto("/#diary");
   await button(p, "速记").click();
-  await p.locator(".editor .tiptap").fill("一条想法");
+  await p.getByLabel("富文本正文", { exact: true }).fill("一条想法");
   await save(p);
   await button(p, "添加主题").click();
   await p.getByLabel("新主题").fill("读书手记");
   await button(p, "添加").click();
-  await p.getByLabel("读书手记").fill("试着把节奏放慢");
+  await p.getByLabel("读书手记", { exact: true }).fill("试着把节奏放慢");
   await p.locator("header").getByText("保存日记").click();
   await expect(button(p, "已保存")).toBeVisible();
   const next = await context.newPage();
   await next.goto("/#diary");
-  await expect(next.getByLabel("读书手记")).toHaveValue("试着把节奏放慢");
+  await expect(next.getByLabel("读书手记", { exact: true })).toHaveValue(
+    "试着把节奏放慢",
+  );
   await next.goto("/#ideas");
   await expect(next.getByText("一条想法")).toBeVisible();
 });
@@ -206,4 +211,29 @@ test("calendar recurrence and midnight split", () => {
     const [slice] = slices(board, d, midnightMs + 3000);
     expect(slice.to - slice.from).toBe(ms);
   }
+});
+test("per-section templates, formulas and history", async ({ page: p }) => {
+  await p.goto("/#diary");
+  await button(p, "编辑模板 感受与思考").click();
+  const value =
+    "## {{日期}} · {{星期}}\n\n$E=mc^2$\n\n$$\n\\frac{1}{2}\n$$\n\n| a | b |\n|---|---|\n|1|2|";
+  await p.getByLabel("模板内容", { exact: true }).fill(value);
+  await button(p, "预览模板内容").click();
+  await expect(p.locator(".template .katex")).toHaveCount(2);
+  await expect(p.locator(".template table")).toHaveCount(1);
+  await button(p, "保存模板").click();
+  const field = p.getByLabel("感受与思考", { exact: true });
+  await expect(field).toHaveValue(new RegExp(day()));
+  await field.fill("保存原文 $x^2$");
+  await p.locator("header").getByText("保存日记").click();
+  await expect(button(p, "已保存")).toBeVisible();
+  await button(p, "后一天").click();
+  await expect(field).toHaveValue(new RegExp(add(day(), 1)));
+  await button(p, "编辑模板 感受与思考").click();
+  await p.getByLabel("模板内容", { exact: true }).fill("新提示");
+  await button(p, "保存模板").click();
+  await expect(field).toHaveValue("新提示");
+  await p.reload();
+  await expect(field).toHaveValue("保存原文 $x^2$");
+  await expect(p.getByLabel("今天发生了什么", { exact: true })).toHaveValue("");
 });

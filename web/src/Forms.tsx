@@ -1,21 +1,6 @@
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import {
-  X,
-  Bold,
-  Italic,
-  Heading2,
-  List,
-  ListOrdered,
-  Strikethrough,
-  Quote,
-  Square,
-  CalendarPlus,
-  Play,
-  Trash2,
-  Pencil,
-} from "lucide-react";
+import { MarkdownEditor } from "./Markdown";
+import { X, Square, CalendarPlus, Play, Trash2, Pencil } from "lucide-react";
 import { useOS } from "./ui";
 import {
   id,
@@ -29,97 +14,10 @@ import {
   tick,
   day,
   short,
-  type Rich,
   type Dialog,
   type Board,
 } from "./model";
 
-function Editor({
-  initial,
-  change,
-}: {
-  initial: Rich;
-  change: (v: Rich) => void;
-}) {
-  const editor = useEditor({
-    extensions: [StarterKit.configure({ link: false })],
-    content: initial,
-    editorProps: {
-      attributes: { "aria-label": "富文本正文", role: "textbox" },
-    },
-    onUpdate: ({ editor }) => change(editor.getJSON()),
-  });
-  if (!editor) return null;
-  const actions = [
-    ["加粗", Bold, "bold", () => editor.chain().focus().toggleBold().run()],
-    [
-      "斜体",
-      Italic,
-      "italic",
-      () => editor.chain().focus().toggleItalic().run(),
-    ],
-    [
-      "删除线",
-      Strikethrough,
-      "strike",
-      () => editor.chain().focus().toggleStrike().run(),
-    ],
-    [
-      "标题",
-      Heading2,
-      "heading",
-      () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
-    ],
-    [
-      "无序列表",
-      List,
-      "bulletList",
-      () => editor.chain().focus().toggleBulletList().run(),
-    ],
-    [
-      "有序列表",
-      ListOrdered,
-      "orderedList",
-      () => editor.chain().focus().toggleOrderedList().run(),
-    ],
-    [
-      "引用",
-      Quote,
-      "blockquote",
-      () => editor.chain().focus().toggleBlockquote().run(),
-    ],
-  ] as const;
-  return (
-    <div className="editor">
-      <div className="tools">
-        {actions.map(([text, Icon, mark, run]) => (
-          <button
-            type="button"
-            className={"icon " + (editor.isActive(mark) ? "active" : "")}
-            onClick={run}
-            title={text}
-            key={mark}
-            aria-label={text}
-          >
-            <Icon />
-          </button>
-        ))}
-      </div>
-      <EditorContent editor={editor} />
-    </div>
-  );
-}
-export function RichView({ value }: { value: Rich }) {
-  const editor = useEditor({
-    extensions: [StarterKit.configure({ link: false })],
-    content: value,
-    editable: false,
-  });
-  useEffect(() => {
-    if (editor) editor.commands.setContent(value, { emitUpdate: false });
-  }, [value, editor]);
-  return <EditorContent editor={editor} />;
-}
 const labels = {
   goal: "目标",
   group: "任务组",
@@ -149,7 +47,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     title: string;
     note: string;
   } | null>(null);
-  const [doc, update] = useState<Rich>(goal?.body ?? idea?.body ?? rich());
+  const [doc, update] = useState(plain(goal?.body ?? idea?.body ?? rich()));
+  const [note, setNote] = useState(log?.note ?? "");
   const [selected, choose] = useState(
     item ?? b.tasks.find((t) => !t.done)?.id ?? "",
   );
@@ -264,7 +163,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             if (item) rank(board, item, date, Number(val("q")));
             break;
           case "activity": {
-            const note = val("note");
+            const note = String(data.get("note") ?? "");
             if (log && !switching)
               Object.assign(
                 board.logs.find((x) => x.id === log.id)!,
@@ -378,7 +277,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             <>
               {nameField("目标名称", goal?.title, "想完成什么？")}
               <span>描述、想法与做法</span>
-              <Editor initial={doc} change={update} />
+              <MarkdownEditor
+                label="富文本正文"
+                value={doc}
+                onChange={update}
+                rows={8}
+              />
             </>
           )}
           {kind === "group" && (
@@ -603,15 +507,14 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 switching ? "" : log?.title,
                 "例如，整理阅读笔记",
               )}
-              <label>
-                随笔
-                <textarea
-                  rows={4}
-                  defaultValue={switching ? "" : log?.note}
-                  name="note"
-                  placeholder="记下进展、灵感或遇到的问题…"
-                />
-              </label>
+              <span>随笔</span>
+              <MarkdownEditor
+                label="随笔"
+                name="note"
+                value={note}
+                onChange={setNote}
+                rows={4}
+              />
               {log && !log.end && !switching && (
                 <div className="actions">
                   <button
@@ -619,6 +522,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     type="button"
                     onClick={(e) => {
                       const data = new FormData(e.currentTarget.form!);
+                      setNote("");
                       switchTo({
                         title:
                           String(data.get("name") || log.title).trim() ||
@@ -658,7 +562,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               <small>
                 {short(idea ? day(idea.created) : today)} · 写下此刻的想法
               </small>
-              <Editor initial={doc} change={update} />
+              <MarkdownEditor
+                label="富文本正文"
+                value={doc}
+                onChange={update}
+                rows={8}
+              />
             </>
           )}
           {kind === "remove" && (

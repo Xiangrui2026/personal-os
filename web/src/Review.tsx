@@ -25,7 +25,7 @@ import {
   type Period,
 } from "./model";
 import { DateNav, Section, Empty, useOS } from "./ui";
-import { RichView } from "./Forms";
+import { RichView, MarkdownEditor } from "./Markdown";
 
 export function Ideas() {
   const { board, open } = useOS();
@@ -71,6 +71,11 @@ export function Ideas() {
 const defaultTopics = ["今天发生了什么", "感受与思考", "明天想做的事"];
 export function Diary() {
   const { board, date, save, busy, notice } = useOS();
+  const [template, setTemplate] = useState<{
+    name: string;
+    body: string;
+    base: string;
+  } | null>(null);
   const [adding, create] = useState(false),
     [name, rename] = useState("");
   const topics = [...new Set([...defaultTopics, ...board.topics])];
@@ -168,26 +173,92 @@ export function Diary() {
         )}
         {topics.map((topic) => {
           const key = date + topic,
-            base = entries.find((e) => e.topic === topic)?.body ?? "";
+            entry = entries.find((e) => e.topic === topic);
+          const configured = Object.hasOwn(board.templates ?? {}, topic)
+            ? board.templates![topic]
+            : "";
+          const fresh = configured
+            .replaceAll("{{日期}}", date)
+            .replaceAll("{{星期}}", "星期" + weekday(date));
+          const base = entry?.body ?? "";
+          const writing = template?.name === topic;
           return (
-            <label key={key}>
-              <NotebookPen />
-              {topic}
-              <textarea
-                value={draft[key]?.text ?? base}
-                rows={4}
-                onChange={(e) =>
+            <section className="diary-section" key={key}>
+              <div className="row">
+                <h3>
+                  <NotebookPen />
+                  {topic}
+                </h3>
+                <button
+                  className="text-btn"
+                  aria-label={"编辑模板 " + topic}
+                  onClick={() =>
+                    setTemplate({
+                      name: topic,
+                      body: configured,
+                      base: configured,
+                    })
+                  }
+                >
+                  <Pencil />
+                  编辑模板
+                </button>
+              </div>
+              {writing && template && (
+                <section className="template">
+                  <div className="row">
+                    <strong>{topic} · 模板</strong>
+                  </div>
+                  <p className="muted">
+                    适用于这个主题的空白日期。可插入 {"{{日期}}"} 和{" "}
+                    {"{{星期}}"}。清空并保存可停用模板。
+                  </p>
+                  <MarkdownEditor
+                    label="模板内容"
+                    value={template.body}
+                    onChange={(body) => setTemplate({ ...template, body })}
+                  />
+                  <div className="actions">
+                    <button className="btn" onClick={() => setTemplate(null)}>
+                      取消
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (template.base !== configured)
+                          return notice("模板已在其他设备更新，请重新打开。");
+                        if (
+                          await save((b) => {
+                            b.templates = {
+                              ...b.templates,
+                              [topic]: template.body,
+                            };
+                          }, "模板已同步，已写的内容不变")
+                        )
+                          setTemplate(null);
+                      }}
+                    >
+                      保存模板
+                    </button>
+                  </div>
+                </section>
+              )}
+              {!entry && configured && !draft[key] && (
+                <small>已套用模板，编辑后保存为日记。</small>
+              )}
+              <MarkdownEditor
+                label={topic}
+                value={draft[key]?.text ?? entry?.body ?? fresh}
+                onChange={(text) =>
                   set({
                     ...draft,
-                    [key]: {
-                      base: draft[key]?.base ?? base,
-                      text: e.target.value,
-                    },
+                    [key]: { base: draft[key]?.base ?? base, text },
                   })
                 }
-                placeholder="在这里写下今天的记录…"
+                rows={4}
               />
-            </label>
+            </section>
           );
         })}
         {unsaved && (
@@ -267,21 +338,18 @@ export function Reviews() {
           </p>
           {report && (
             <>
-              <div className="prose">{report.body}</div>
+              <RichView value={report.body} />
               <small>
                 生成于 {day(report.created)} {clock(report.created)}
               </small>
             </>
           )}
-          <label>
-            补充材料（可选）
-            <textarea
-              rows={5}
-              value={extra}
-              onChange={(e) => edit({ ...notes, [key]: e.target.value })}
-              placeholder="补充日记中没有记录的进展、困难或想法…"
-            />
-          </label>
+          <h3>补充材料（可选）</h3>
+          <MarkdownEditor
+            label="补充材料"
+            value={extra}
+            onChange={(v) => edit({ ...notes, [key]: v })}
+          />
           <p className="muted">
             生成时会将本期日记、已完成任务、活动与随笔、打卡和补充材料发给所选
             AI 服务商。补充后重新生成将更新本期报告。

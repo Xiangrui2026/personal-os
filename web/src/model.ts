@@ -1,5 +1,11 @@
-import type { JSONContent } from "@tiptap/react";
-export type Rich = JSONContent;
+type Legacy = {
+  type: string;
+  text?: string;
+  content?: Legacy[];
+  marks?: { type: string }[];
+  attrs?: { level?: number };
+};
+export type Rich = string | Legacy;
 export type Goal = { id: string; title: string; body: Rich };
 export type Group = { id: string; title: string; goal: string | null };
 export type Task = {
@@ -39,6 +45,7 @@ export type Board = {
   ideas: Idea[];
   diary: Entry[];
   topics: string[];
+  templates?: Record<string, string>;
 };
 export type Snapshot = {
   account: string;
@@ -136,18 +143,54 @@ export const elapsed = (n: number) =>
   ]
     .map((x) => String(Math.max(0, x)).padStart(2, "0"))
     .join(":");
-export const rich = (text = ""): Rich => ({
-  type: "doc",
-  content: [
-    { type: "paragraph", content: text ? [{ type: "text", text }] : [] },
-  ],
-});
+export const rich = (text = "") => text;
+// Read the earliest demo's ProseMirror documents without changing stored notes until edited.
 export function plain(doc: Rich): string {
-  return (
+  if (typeof doc === "string") return doc;
+  let v =
     doc.text ??
-    doc.content?.map(plain).join(doc.type === "paragraph" ? "" : "\n") ??
-    ""
-  );
+    (doc.content ?? [])
+      .map(plain)
+      .join(
+        doc.type === "paragraph" || doc.type === "heading"
+          ? ""
+          : doc.type === "doc"
+            ? "\n\n"
+            : "\n",
+      );
+  for (const m of doc.marks ?? []) {
+    const t =
+      (
+        { bold: "**", italic: "*", strike: "~~", code: "`" } as Record<
+          string,
+          string
+        >
+      )[m.type] ?? "";
+    v = t + v + t;
+  }
+  switch (doc.type) {
+    case "heading":
+      return (
+        "#".repeat(Math.max(1, Math.min(6, Number(doc.attrs?.level) || 2))) +
+        " " +
+        v
+      );
+    case "blockquote":
+      return v
+        .split("\n")
+        .map((x) => "> " + x)
+        .join("\n");
+    case "listItem":
+      return "- " + v;
+    case "hardBreak":
+      return "  \n";
+    case "codeBlock":
+      return "```\n" + v + "\n```";
+    case "horizontalRule":
+      return "---";
+    default:
+      return v;
+  }
 }
 export const quadrant = [
   "重要且紧急",

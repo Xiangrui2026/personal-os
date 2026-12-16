@@ -413,7 +413,9 @@ function App() {
             </div>
             {page !== "diary" && <Current />}
           </div>
-          {Object.values(state.board).every((list) => !list.length) &&
+          {Object.values(state.board).every(
+            (list) => !Object.keys(list).length,
+          ) &&
             page === "daily" && (
               <button
                 className="examples"

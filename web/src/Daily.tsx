@@ -1,3 +1,4 @@
+import { RichView } from "./Markdown";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
@@ -251,7 +252,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
                     : clock(l.to)}
               </small>
             )}
-            {!compact && l.note && <p>{l.note}</p>}
+            {!compact && l.note && <RichView value={l.note} />}
           </div>
           <span>
             {l.live ? elapsed(now - l.start) : duration(l.to - l.from)}

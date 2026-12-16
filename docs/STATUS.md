@@ -1,6 +1,6 @@
 # Personal OS 当前状态
 
-阶段：[第一版](v1.md) 网页和 Rust 服务已部署，正在验证两个原生客户端。每次阶段结束、交接或压缩上下文前更新本页。
+阶段：[第一版](v1.md) 网页和 Rust 服务已部署，正在迭代 Markdown、时间分析、复盘和两个原生客户端。每次阶段结束、交接或压缩上下文前更新本页。
 
 ## 目标
 
@@ -19,9 +19,12 @@
 - 用户确认 Windows 和 Android 均通过 IAM 登录后访问同一个 Rust Web 服务器，支持个人日程和时间同步。
 - Windows 必须通过 IAM 登录才能进入 Qt 工作台，包括使用本地 Vault 功能。
 - 用户确认 Android 保留 React Native，小组件用原生 AppWidget。Windows 需要桌面小组件和可配置的 Idea 总结归档。
-- 默认 DeepSeek，可选 OpenAI 或第三方兼容服务。各用户自带 API Key。云端自动执行周、月、季度、年复盘。
+- 默认 DeepSeek，可选 OpenAI 或第三方兼容服务。各用户自带 API Key。云端自动执行日、周、月、季度、年复盘，覆盖全部业务记录并在每日看板显示日报。
 - [GitHub 仓库](https://github.com/Xiangrui2026/personal-os) 公开，已接入 IAM 与 Caddy。不得提交生产凭据。Android 只在 GitHub Actions 编译签名发布，不在本机安装 Android 工具链。
 - [Web CI/CD](https://github.com/Xiangrui2026/personal-os/actions/runs/49827504438) 已部署 7490b65。HTTPS 首页、健康检查、IAM 表单 200，匿名业务接口 401。
+
+- 已将 Personal OS 健康检查注册到 [状态页](https://status.shitpool.click)，连续 4 次在线。
+- 三端支持 Markdown 富文本和公式、逐主题日记模板、分色时间条和每日时长占比。Windows 另需 Sync to Obsidian，把日记和日报写到用户选定的日记目录。
 
 ## 未决问题
 
@@ -30,4 +33,4 @@
 
 ## 下一步
 
-Rust 服务 7 项测试及工作台 6 项浏览器与业务测试通过。跟进 Android 云端构建与发布，完成 Qt 客户端和临时 Vault 验证。
+Markdown 编辑、公式、主题模板与历史保留已通过 7 项浏览器与业务测试，Rust 7 项测试通过。下一步分批验证和推送时间与复盘功能，跟进 Android 云端发布，完成 Qt 客户端和临时 Vault 验证。

@@ -1101,7 +1101,7 @@ select {
 input:focus,
 textarea:focus,
 select:focus,
-.editor:focus-within {
+.md-edit:focus-within {
   outline: none;
   border-color: #739eff;
   box-shadow: 0 0 0 3px #2564ff0d;
@@ -1110,7 +1110,7 @@ select:focus,
   flex: 1;
   min-width: 0;
 }
-.editor {
+.md-edit {
   border-radius: 11px;
   border: 1px solid #d6dfe9;
   overflow: hidden;
@@ -1128,44 +1128,37 @@ select:focus,
 .tools svg {
   width: 16px;
 }
-.tiptap,
+.markdown,
 .prose {
   line-height: 1.85;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
-.tiptap {
+.markdown {
   margin: 10px 0 0;
 }
-.tiptap blockquote {
+.markdown blockquote {
   margin: 8px 0;
   padding-left: 14px;
   border-left: 3px solid #adc6fa;
   color: #64748b;
 }
-.tiptap pre {
+.markdown pre {
   background: #f6f8fc;
   overflow: auto;
 }
-.tiptap strong {
+.markdown strong {
   font-weight: 700;
 }
-.tiptap ul,
-.tiptap ol {
+.markdown ul,
+.markdown ol {
   padding-left: 22px;
 }
-.tiptap p:empty:after {
+.markdown p:empty:after {
   content: " ";
   white-space: pre;
 }
-.editor .tiptap {
-  min-height: 150px;
-  max-height: 40vh;
-  overflow: auto;
-  padding: 13px;
-  margin: 0;
-  outline: none;
-}
+
 .paper {
   padding: 26px 28px;
 }
@@ -1602,5 +1595,161 @@ select:focus,
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+.md-edit {
+  margin: 9px 0 14px;
+  min-width: 0;
+  background: white;
+  display: flex;
+  flex-direction: column;
+}
+.md-edit .tools {
+  gap: 1px;
+}
+.md-edit .icon {
+  width: 29px;
+  height: 29px;
+}
+.md-edit .icon.active {
+  background: #dce8fe;
+  color: #1552c6;
+}
+.md-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.md-content textarea,
+.paper .md-content textarea {
+  margin: 0;
+  box-shadow: none;
+  border: none;
+  font-family: Consolas, "Microsoft YaHei", monospace;
+  line-height: 1.75;
+  resize: vertical;
+  min-height: 96px;
+  border-radius: 0;
+}
+.md-content textarea[hidden],
+[hidden] {
+  display: none !important;
+}
+.md-content .markdown,
+.md-content > p {
+  padding: 12px;
+  margin: 0;
+  min-height: 100px;
+  overflow: auto;
+}
+.md-edit.both .md-content {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.md-edit.both textarea {
+  border-right: 1px solid var(--line);
+}
+.md-edit.expanded {
+  position: fixed;
+  inset: 3vh 4vw;
+  z-index: 20;
+  box-shadow: 0 0 0 150vmax #14264899;
+  margin: 0;
+}
+dialog:has(.expanded) {
+  width: 94vw;
+  max-width: 94vw;
+  height: 94dvh;
+  max-height: 94dvh;
+  overflow: hidden;
+}
+.md-edit.expanded .md-content {
+  height: 100%;
+}
+.md-edit.expanded textarea {
+  resize: none;
+}
+.diary-section {
+  margin: 26px 0;
+}
+.template {
+  padding: 15px;
+  background: #f5f8fe;
+  border-radius: 12px;
+  margin-top: 10px;
+}
+.template .actions {
+  justify-content: flex-end;
+}
+.markdown {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.8;
+  word-break: break-word;
+  max-width: 100%;
+  font-size: 14px;
+  min-width: 0;
+}
+.markdown > p {
+  margin: 0 0 0.65em;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  display: block;
+  font-size: 1.18em;
+  margin: 0.75em 0 0.45em;
+}
+.markdown h1 {
+  font-size: 1.4em;
+}
+.markdown pre {
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.markdown code {
+  font-family: Consolas, monospace;
+  background: #eff3fb;
+  color: #3d5393;
+}
+.markdown .katex-display,
+.table-scroll {
+  max-width: 100%;
+  overflow: auto;
+  padding: 4px 0;
+}
+.markdown table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.markdown th,
+.markdown td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.markdown th {
+  background: #f6f8fc;
+}
+.markdown .contains-task-list input {
+  display: inline;
+  width: 14px;
+  min-height: 0;
+}
+.markdown a {
+  color: var(--blue);
+}
+@media (max-width: 650px) {
+  .md-edit.both .md-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .md-edit.both textarea {
+    border-bottom: 1px solid var(--line);
+  }
+  .md-edit .icon {
+    width: 27px;
   }
 }
