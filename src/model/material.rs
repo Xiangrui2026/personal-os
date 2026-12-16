@@ -192,13 +192,19 @@ impl Board {
             let deadline = t
                 .deadline
                 .map_or_else(|| "未设截止日".into(), |d| format!("{d} 截止"));
+            let importance = match t.importance {
+                Some(Importance::High) => " · 重要性高",
+                Some(Importance::Normal) => " · 重要性中",
+                Some(Importance::Low) => " · 重要性低",
+                None => "",
+            };
             let pending = if t.repeat.is_none() && !planned.contains(&t.id) && !t.done {
                 " · 待安排"
             } else {
                 ""
             };
             out.push(format!(
-                "任务 · {} · 组 {group} · {deadline} · {state}{pending}",
+                "任务 · {} · 组 {group} · {deadline} · {state}{pending}{importance}",
                 t.title
             ));
         }
@@ -238,7 +244,7 @@ mod tests {
             "goals":[{"id":"o","title":"读书","body":"公式 $x^2$"}],
             "groups":[{"id":"g","goal":"o","title":"研讨"},{"id":"f","created":date,"title":"独立组"}],
             "tasks":[{"id":"t","group":"g","title":"预习","deadline":date,"done":false,"repeat":{"since":date,"time":"15:00","stop":"15:30","check":true}},
-             {"id":"u","group":"g","title":"研究预案","created":date,"done":false},
+             {"id":"u","group":"g","title":"研究预案","importance":"high","created":date,"done":false},
              {"id":"e","group":"g","title":"交稿","deadline":date,"done":true,"finished":date}],
             "plans":[{"task":"t","date":date,"time":"14:00"}],
             "habits":[{"id":"h","title":"拉伸","since":date,"time":""}],
@@ -259,6 +265,7 @@ mod tests {
             "研讨",
             "待安排",
             "研究预案",
+            "重要性高",
             "独立组",
             "交稿",
             "完成",

@@ -135,8 +135,15 @@ class Contract(unittest.TestCase):
 
     def test_keep_task_unscheduled_then_place_on_calendar(self):
         group = self.execute("add-group", "待办")["id"]
-        task = self.execute("add-task", "无日期任务", "--group", group)["id"]
-        self.assertIn(task, [t["id"] for t in self.execute("unscheduled")])
+        task = self.execute(
+            "add-task", "无日期任务", "--group", group, "--importance", "high"
+        )["id"]
+        self.assertEqual(
+            next(t for t in self.execute("unscheduled") if t["id"] == task)[
+                "importance"
+            ],
+            "high",
+        )
         self.assertNotIn(task, [t["id"] for t in self.execute("today")["items"]])
         self.execute("schedule", task)
         self.assertNotIn(task, [t["id"] for t in self.execute("unscheduled")])

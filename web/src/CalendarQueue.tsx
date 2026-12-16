@@ -1,6 +1,12 @@
 import { useState, type DragEvent, type PointerEvent } from "react";
 import { CalendarPlus, GripVertical, Inbox, Plus, Undo2 } from "lucide-react";
-import { schedule, short, unscheduled, type Task } from "./model";
+import {
+  importanceText,
+  schedule,
+  short,
+  unscheduled,
+  type Task,
+} from "./model";
 import { useOS } from "./ui";
 import "./queue.css";
 
@@ -174,6 +180,9 @@ export function useCalendarQueue() {
                 >
                   <strong>{t.title}</strong>
                   <small>
+                    {t.importance && (
+                      <span>重要性{importanceText[t.importance]} · </span>
+                    )}
                     {group.get(t.group)}
                     {t.deadline && (
                       <span className={t.deadline < today ? "late" : ""}>

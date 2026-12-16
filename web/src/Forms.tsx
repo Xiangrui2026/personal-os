@@ -18,6 +18,7 @@ import {
   day,
   clock,
   short,
+  type Importance,
   type Dialog,
   type Board,
 } from "./model";
@@ -178,6 +179,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               title: name,
               group: gr,
               deadline: val("deadline") || null,
+              importance: (val("importance") || undefined) as
+                Importance | undefined,
               ...(task ? { edited: today } : { created: today }),
               repeat: repeat
                 ? {
@@ -417,12 +420,26 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   />
                 </label>
               )}
-              {dField(
-                "截止日期（可选）",
-                "deadline",
-                task?.deadline ?? "",
-                false,
-              )}
+              <div className="split">
+                {dField(
+                  "截止日期（可选）",
+                  "deadline",
+                  task?.deadline ?? "",
+                  false,
+                )}
+                <label>
+                  重要性
+                  <select
+                    name="importance"
+                    defaultValue={task?.importance ?? ""}
+                  >
+                    <option value="">自动判断</option>
+                    <option value="high">高</option>
+                    <option value="normal">中</option>
+                    <option value="low">低</option>
+                  </select>
+                </label>
+              </div>
               <div className="split">
                 <label className="tick-option">
                   <input

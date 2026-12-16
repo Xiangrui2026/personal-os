@@ -32,6 +32,7 @@ import {
   duration,
   elapsed,
   habitRows,
+  importanceText,
   midnight,
   quadrant,
   rank,
@@ -67,6 +68,7 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
       >
         <strong>{r.title}</strong>
         <div className="meta">
+          {r.importance && <span>重要性{importanceText[r.importance]}</span>}
           {r.time && (
             <span>
               <Clock3 />
@@ -399,7 +401,13 @@ export function Daily() {
   const signature = JSON.stringify({
     date,
     items: items
-      .map(({ id, daily, title, deadline }) => ({ id, daily, title, deadline }))
+      .map(({ id, daily, title, deadline, importance }) => ({
+        id,
+        daily,
+        title,
+        deadline,
+        importance,
+      }))
       .sort((a, b) => a.id.localeCompare(b.id)),
   });
   const all = JSON.parse(signature).items as Row[];
@@ -454,7 +462,8 @@ export function Daily() {
   const priority = (r: Row) =>
     manual.get(r.id) ??
     (ai ? byId.get(r.id) : undefined) ??
-    (r.daily ? 1 : r.deadline && r.deadline <= date ? 0 : 1);
+    (r.importance === "low" ? 2 : 0) +
+      (r.deadline && r.deadline <= date ? 0 : 1);
   return (
     <>
       <Section

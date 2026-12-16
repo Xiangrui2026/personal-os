@@ -150,6 +150,7 @@ def agenda(b, day):
                 "time": slot.get("time", ""),
                 "stop": slot.get("stop", ""),
                 "deadline": item.get("deadline"),
+                "importance": item.get("importance"),
                 "checkIn": bool(rule and rule.get("check", True)),
                 "done": ticks.get(key) == "done" if rule else item["done"],
             }
@@ -209,6 +210,7 @@ def edit(b, args):
             "group": args.group,
             "created": today(),
             "deadline": args.deadline,
+            "importance": args.importance,
             "done": False,
             "finished": None,
         }
@@ -366,6 +368,7 @@ def parser():
     task.add_argument("title")
     task.add_argument("--group", required=True)
     task.add_argument("--deadline", type=iso)
+    task.add_argument("--importance", choices=("high", "normal", "low"))
     task.add_argument("--daily", action="store_true")
     task.add_argument("--through", type=iso, help="Last day inclusive")
     task.add_argument("--check-in", action="store_true")

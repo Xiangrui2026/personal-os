@@ -569,3 +569,31 @@ test.describe("touch calendar", () => {
     await session.detach();
   });
 });
+
+test("typed importance survives editing, influences the matrix and can be cleared", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#daily");
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("回收包装");
+  await expect(p.getByLabel("重要性")).toHaveValue("");
+  await p.getByLabel("重要性").selectOption("low");
+  await p.getByLabel("截止日期").fill(day());
+  await save(p);
+  await expect(p.locator(".q2").getByText("回收包装")).toBeVisible();
+  await p.reload();
+  await button(p, "目标与任务").click();
+  await p.getByText("回收包装").click();
+  await expect(p.getByLabel("重要性")).toHaveValue("low");
+  await p.getByLabel("重要性").selectOption("high");
+  await save(p);
+  await p.getByRole("button", { name: /^每日看板/ }).click();
+  await expect(p.locator(".q0").getByText("回收包装")).toBeVisible();
+  await button(p, "目标与任务").click();
+  await p.getByText("回收包装").click();
+  await p.getByLabel("重要性").selectOption("");
+  await save(p);
+  const { board } = await (await request.get("/api/board")).json();
+  expect(board.tasks[0]).not.toHaveProperty("importance");
+});

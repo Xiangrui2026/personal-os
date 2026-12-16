@@ -14,6 +14,7 @@ import {
 import {
   add,
   doneOn,
+  importanceText,
   unscheduled,
   inRange,
   statusFor,
@@ -79,6 +80,9 @@ function GroupCard({ group }: { group: Group }) {
           >
             <strong>{t.title}</strong>
             <div className="meta">
+              {t.importance && (
+                <span>重要性{importanceText[t.importance]}</span>
+              )}
               {t.deadline && (
                 <span className={t.deadline < today && !t.done ? "late" : ""}>
                   <Flag />

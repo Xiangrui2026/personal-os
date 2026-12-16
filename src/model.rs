@@ -46,6 +46,14 @@ pub struct Group {
     title: String,
     goal: Option<String>,
 }
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Importance {
+    High,
+    Normal,
+    Low,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Task {
     id: String,
@@ -56,6 +64,8 @@ pub struct Task {
     title: String,
     group: String,
     deadline: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    importance: Option<Importance>,
     done: bool,
     finished: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

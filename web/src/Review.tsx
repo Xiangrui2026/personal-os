@@ -507,7 +507,7 @@ export function Preferences() {
           <span>
             自动分类每日看板
             <small>
-              打开今天的看板时发送任务名称、日期和截止日。手动调整优先。
+              打开今天的看板时发送任务名称、日期、截止日、重要性和打卡标记。手动调整优先。
             </small>
           </span>
         </label>

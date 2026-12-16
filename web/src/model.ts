@@ -9,11 +9,14 @@ export type Rich = string | Legacy;
 type Dated = { created?: string; edited?: string };
 export type Goal = Dated & { id: string; title: string; body: Rich };
 export type Group = Dated & { id: string; title: string; goal: string | null };
+export const importanceText = { high: "高", normal: "中", low: "低" } as const;
+export type Importance = keyof typeof importanceText;
 export type Task = Dated & {
   id: string;
   title: string;
   group: string;
   deadline: string | null;
+  importance?: Importance;
   done: boolean;
   finished: string | null;
   lastSlot?: number;
@@ -93,6 +96,7 @@ export type Row = {
   recurring: boolean;
   time: string;
   deadline: string | null;
+  importance?: Importance;
   caption: string;
   scheduled: boolean;
 };
@@ -290,6 +294,7 @@ function agenda(
       recurring: !!rule,
       done: rule ? states.get(t.id) === "done" : t.done,
       deadline: t.deadline,
+      importance: t.importance,
       scheduled,
       caption:
         (groups.get(t.group) ?? "") +
