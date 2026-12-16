@@ -1,3 +1,4 @@
+import { useReviewStream } from "./ReviewStream";
 import { Tokens } from "./Tokens";
 import { useEffect, useState } from "react";
 import {
@@ -276,9 +277,9 @@ export function Diary() {
 export function Reviews() {
   const { settings, notice, go, date, setDate, today } = useOS();
   const [kind, select] = useState<Period>("week"),
-    [reports, set] = useState<Report[]>([]),
-    [pending, wait] = useState(false);
+    [reports, set] = useState<Report[]>([]);
   const { key, start } = span(date, kind);
+  const { busy: pending, generate: stream, preview } = useReviewStream(key);
   const report = reports.find((r) => r.key === key);
   const [notes, edit] = useState<Record<string, string>>({});
   const extra = notes[key] ?? report?.extra ?? "";
@@ -292,15 +293,12 @@ export function Reviews() {
   }, []);
   async function generate() {
     if (!settings.configured) return go("settings");
-    wait(true);
     try {
-      await api("reviews", { kind, date, extra });
+      await stream({ kind, date, extra });
       await load();
       notice("复盘已生成");
     } catch (e) {
       notice((e as Error).message);
-    } finally {
-      wait(false);
     }
   }
   const range = (key: string) => {
@@ -335,14 +333,15 @@ export function Reviews() {
         <section className="panel paper">
           <h2>{periods[kind]}复盘</h2>
           <p className="muted">{range(key)}</p>
-          {report && (
-            <>
-              <RichView value={report.body} />
-              <small>
-                生成于 {day(report.created)} {clock(report.created)}
-              </small>
-            </>
-          )}
+          {preview ??
+            (report && (
+              <>
+                <RichView value={report.body} />
+                <small>
+                  生成于 {day(report.created)} {clock(report.created)}
+                </small>
+              </>
+            ))}
           <h3>补充材料（可选）</h3>
           <MarkdownEditor
             label="补充材料"

@@ -1,4 +1,5 @@
 pub mod recommend;
+pub mod stream;
 use crate::secrets::{seal, unseal};
 use crate::{
     App, Status,
@@ -6,7 +7,7 @@ use crate::{
     db::Result,
     model::{Importance, plain, today},
 };
-use axum::{Json, extract::State};
+use axum::{Json, extract::State, http::HeaderMap, response::Response};
 use chrono::NaiveDate;
 use reqwest::{Client, Url};
 use rusqlite::{OptionalExtension, params};
@@ -182,14 +183,27 @@ pub fn client() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_secs(8))
-        .timeout(Duration::from_secs(95))
+        .read_timeout(Duration::from_secs(75))
+        .timeout(Duration::from_secs(210))
 }
 pub async fn complete(s: &App, id: &str, instruction: &str, input: &str) -> Result<String> {
+    request(s, id, instruction, Value::String(input.into()), false).await
+}
+pub async fn write(s: &App, id: &str, instruction: &str, input: &str) -> Result<String> {
+    request(s, id, instruction, Value::String(input.into()), true).await
+}
+async fn request(
+    s: &App,
+    id: &str,
+    instruction: &str,
+    input: Value,
+    show_text: bool,
+) -> Result<String> {
     let (cfg, key) = credentials(s, id)?;
     if key.is_empty() {
         return Err(Status::PRECONDITION_FAILED);
     }
-    if input.len() > 400000 {
+    if input.as_str().is_some_and(|text| text.len() > 400000) {
         return Err(Status::PAYLOAD_TOO_LARGE);
     }
     let _lock = s.calls.acquire().await.map_err(|_| FAIL)?;
@@ -201,12 +215,13 @@ pub async fn complete(s: &App, id: &str, instruction: &str, input: &str) -> Resu
     } else {
         s.ai.clone()
     };
-    let mut payload = json!({"model":cfg.model,"messages":[{"role":"system","content":instruction},{"role":"user","content":input}]});
+    let mut payload = json!({"model":cfg.model,"stream":true,"messages":[{"role":"system","content":instruction},{"role":"user","content":input}]});
     if cfg.provider == "deepseek" {
         payload["thinking"] = json!({"type":"disabled"})
     }
-    let mut res = client
+    let res = client
         .post(url)
+        .header("Accept", "text/event-stream")
         .bearer_auth(key)
         .json(&payload)
         .send()
@@ -218,22 +233,7 @@ pub async fn complete(s: &App, id: &str, instruction: &str, input: &str) -> Resu
     if !res.status().is_success() {
         return Err(FAIL);
     }
-    let mut buf = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(|_| FAIL)? {
-        if buf.len() + chunk.len() > 1_000_000 {
-            return Err(FAIL);
-        }
-        buf.extend_from_slice(&chunk);
-    }
-    let v: Value = serde_json::from_slice(&buf).map_err(|_| FAIL)?;
-    let text = v["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default()
-        .trim();
-    if text.is_empty() || text.len() > 100000 {
-        return Err(INVALID);
-    }
-    Ok(text.to_owned())
+    stream::read(res, show_text).await
 }
 
 #[derive(Serialize, Deserialize)]
@@ -280,11 +280,10 @@ fn json_content(result: &str) -> &str {
         .trim()
 }
 
-pub async fn classify(
-    State(s): State<App>,
-    user: User,
-    Json(body): Json<Sort>,
-) -> Result<Json<Value>> {
+pub async fn sort(state: State<App>, user: User, headers: HeaderMap, body: Json<Sort>) -> Response {
+    stream::reply(headers, classify(state, user, body)).await
+}
+async fn classify(State(s): State<App>, user: User, Json(body): Json<Sort>) -> Result<Json<Value>> {
     if body.items.is_empty()
         || body.items.len() > 200
         || body
@@ -317,11 +316,15 @@ pub struct Summary {
     id: String,
     prompt: String,
 }
-pub async fn summary(
-    State(s): State<App>,
+pub async fn summarize(
+    state: State<App>,
     user: User,
-    Json(b): Json<Summary>,
-) -> Result<Json<Value>> {
+    headers: HeaderMap,
+    body: Json<Summary>,
+) -> Response {
+    stream::reply(headers, summary(state, user, body)).await
+}
+async fn summary(State(s): State<App>, user: User, Json(b): Json<Summary>) -> Result<Json<Value>> {
     if b.prompt.len() > 4096 {
         return Err(BAD);
     }
@@ -332,7 +335,7 @@ pub async fn summary(
         .find(|i| i.id == b.id)
         .ok_or(Status::NOT_FOUND)?;
     let input = plain(&idea.body);
-    let text = complete(
+    let text = write(
         &s,
         &user.sub,
         &format!(

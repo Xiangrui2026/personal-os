@@ -112,7 +112,24 @@ class Fixture(SimpleHTTPRequestHandler):
             if data != {"id": "one", "prompt": "测验总结"}:
                 return self.respond({}, 400)
             type(self).summary_calls += 1
-            return self.respond({"original": "原始 $x$", "summary": "已总结"})
+            if self.headers.get("Accept") != "text/event-stream":
+                return self.respond({}, 406)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for event in [
+                {"type": "delta", "text": "已总"},
+                {"type": "delta", "text": "结"},
+                {
+                    "type": "done",
+                    "value": {"original": "原始 $x$", "summary": "已总结"},
+                },
+            ]:
+                self.wfile.write(
+                    ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode()
+                )
+                self.wfile.flush()
+            return
         return self.respond({}, 401)
 
 

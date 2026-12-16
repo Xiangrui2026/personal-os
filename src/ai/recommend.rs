@@ -66,7 +66,15 @@ async fn ranked(s: &App, id: &str, list: &Shortlist<'_>, force: bool) -> Result<
     Ok(picks)
 }
 
-pub async fn suggest(
+pub async fn request(
+    state: State<App>,
+    user: User,
+    headers: HeaderMap,
+    body: Json<Request>,
+) -> Response {
+    stream::reply(headers, suggest(state, user, body)).await
+}
+async fn suggest(
     State(s): State<App>,
     user: User,
     Json(body): Json<Request>,
@@ -195,7 +203,8 @@ mod tests {
                 } else {
                     "[{\"number\":500,\"reason\":\"越界\"}]"
                 };
-                Json(json!({"choices":[{"message":{"content":answer}}]}))
+                assert_eq!(payload["stream"], true);
+                stream::mock(answer)
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

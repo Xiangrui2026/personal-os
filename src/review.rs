@@ -7,6 +7,8 @@ use crate::{
 use axum::{
     Json,
     extract::{Query, State},
+    http::HeaderMap,
+    response::Response,
 };
 use chrono::{Days, NaiveDate, Timelike, Utc};
 use rusqlite::{OptionalExtension, params};
@@ -30,14 +32,18 @@ pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> 
 pub async fn generate(
     State(s): State<App>,
     user: User,
+    headers: HeaderMap,
     Json(req): Json<Request>,
-) -> Result<Status> {
-    let p = Period::for_day(&req.kind, req.date).ok_or(Status::BAD_REQUEST)?;
-    if req.extra.len() > 60000 || p.start > today() {
-        return Err(Status::BAD_REQUEST);
-    }
-    run(&s, &user.sub, &p, &req.extra, false).await?;
-    Ok(Status::NO_CONTENT)
+) -> Response {
+    ai::stream::reply(headers, async move {
+        let p = Period::for_day(&req.kind, req.date).ok_or(Status::BAD_REQUEST)?;
+        if req.extra.len() > 60000 || p.start > today() {
+            return Err(Status::BAD_REQUEST);
+        }
+        run(&s, &user.sub, &p, &req.extra, false).await?;
+        Ok(Json(Value::Null))
+    })
+    .await
 }
 
 pub const DAILY_PROMPT: &str = include_str!("prompts/daily.md");
@@ -180,8 +186,10 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
     let fingerprint = format!("{:x}", hash.finalize());
     if automatic && s.db.run(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM report_inputs WHERE owner=? AND period=? AND fingerprint=?)",
         params![id,key,fingerprint],|r|r.get::<_,bool>(0)))? {return Ok(());}
+    ai::stream::stage("整理复盘材料").await;
     let text = compact(s, id, format!("{material}\n本期补充材料：{saved_extra}")).await?;
-    let content = ai::complete(s, id, &prompt, &text).await?;
+    ai::stream::stage("生成复盘").await;
+    let content = ai::write(s, id, &prompt, &text).await?;
     s.db.run(|c| {
         let tx = c.unchecked_transaction()?;
         tx.execute(
@@ -307,7 +315,8 @@ mod tests {
                     assert!(!system.contains("关注阅读进度"));
                 }
                 counter.fetch_add(1, Ordering::SeqCst);
-                Json(json!({"choices":[{"message":{"content":"test analysis"}}]}))
+                assert_eq!(b["stream"], true);
+                ai::stream::mock("test analysis")
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

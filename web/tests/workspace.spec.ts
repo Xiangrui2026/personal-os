@@ -704,3 +704,61 @@ test("AI picks support individual placement, and switching dates clears stale re
   ).toBeLessThanOrEqual(390);
   expect(calls).toBe(1);
 });
+
+test("review displays streamed Markdown before completion, drops interrupted output and keeps the saved report", async ({
+  page: p,
+}) => {
+  await p.route("**/api/settings", async (route) => {
+    const original = await route.fetch();
+    await route.fulfill({
+      json: { ...(await original.json()), configured: true },
+    });
+  });
+  await p.route("**/api/daily?*", (r) =>
+    r.fulfill({
+      json: {
+        material: "内容",
+        report: {
+          key: "day:" + day(),
+          body: "完整的旧版",
+          extra: "",
+          created: Date.now(),
+        },
+      },
+    }),
+  );
+  await p.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = async (input, opts) => {
+      if (String(input) !== "/api/reviews" || opts?.method !== "POST")
+        return original(input, opts);
+      if (new Headers(opts.headers).get("Accept") !== "text/event-stream")
+        throw new Error("Missing SSE request");
+      const bytes = new TextEncoder().encode(
+        'data: {"type":"stage","label":"生成复盘"}\r\n\r\ndata: {"type":"delta","text":"**实时中文**"}\n\n',
+      );
+      const stream = new ReadableStream({
+        start(c) {
+          c.enqueue(bytes.slice(0, bytes.length - 11));
+          c.enqueue(bytes.slice(bytes.length - 11));
+          window.addEventListener("test:close", () => c.close(), {
+            once: true,
+          });
+        },
+      });
+      return new Response(stream, {
+        headers: { "Content-Type": "text/event-stream; charset=UTF-8" },
+      });
+    };
+  });
+  await p.goto("/#daily");
+  const panel = p.getByRole("region", { name: "每日复盘" });
+  await button(p, "更新当天复盘").click();
+  await expect(panel.locator(".review-stream strong")).toHaveText("实时中文");
+  await p.evaluate(() => {
+    window.dispatchEvent(new Event("test:close"));
+  });
+  await expect(panel.getByRole("alert")).toContainText("已中断");
+  await expect(panel.getByText("完整的旧版")).toBeVisible();
+  await expect(panel.locator(".review-stream")).toHaveCount(0);
+});

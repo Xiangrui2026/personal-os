@@ -21,7 +21,7 @@ import {
   ArrowRight,
   Play,
 } from "lucide-react";
-import { api, ApiError } from "./api";
+import { api, aiRequest, ApiError } from "./api";
 import {
   day,
   elapsed,
@@ -458,6 +458,10 @@ function App() {
 declare global {
   interface Window {
     osSnapshot?: unknown;
+    osSummary?: (
+      payload: { id: string; prompt: string },
+      progress: (count: number) => void,
+    ) => Promise<unknown>;
     ReactNativeWebView?: { postMessage: (s: string) => void };
   }
 }
@@ -470,4 +474,10 @@ function windowData(data: unknown) {
     );
   }
 }
+window.osSummary = async (payload, progress) => {
+  let count = 0;
+  return aiRequest("summary", payload, (event) => {
+    if (event.type === "delta") progress((count += event.text.length));
+  });
+};
 createRoot(document.getElementById("root")!).render(<App />);

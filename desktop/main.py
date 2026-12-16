@@ -61,6 +61,7 @@ class Window(QMainWindow):
         self.bridge = Bridge(self.page)
         self.bridge.changed.connect(self.update_account)
         self.bridge.warning.connect(self.toast)
+        self.bridge.progress.connect(self.toast)
         self.agenda = Agenda(self.calendar, self.capture)
         base = QWidget(self)
         layout = QVBoxLayout(base)

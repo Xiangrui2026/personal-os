@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { RefreshCw, Sparkles } from "lucide-react";
-import { api } from "./api";
+import { aiRequest } from "./api";
 import { short, type Task } from "./model";
 import { useOS } from "./ui";
 
@@ -17,6 +17,7 @@ export function useTaskSuggestions(waiting: Task[]) {
   const { settings, date, version, busy, go, notice } = useOS();
   const [answer, set] = useState<Suggestion>();
   const [loading, wait] = useState(false);
+  const [received, count] = useState(0);
   const current =
     answer?.date === date && answer.version === version ? answer : undefined;
   const tasks = new Map(waiting.map((t) => [t.id, t]));
@@ -29,13 +30,20 @@ export function useTaskSuggestions(waiting: Task[]) {
   async function request() {
     if (loading || busy) return;
     wait(true);
+    count(0);
     try {
-      const result = await api<Suggestion>("recommend", {
-        date,
-        version,
-        ai: settings.configured,
-        force: active,
-      });
+      const result = await aiRequest<Suggestion>(
+        "recommend",
+        {
+          date,
+          version,
+          ai: settings.configured,
+          force: active,
+        },
+        (event) => {
+          if (event.type === "progress") count(event.count);
+        },
+      );
       set(result);
     } catch (e) {
       notice((e as Error).message);
@@ -67,7 +75,9 @@ export function useTaskSuggestions(waiting: Task[]) {
     >
       {loading ? <RefreshCw className="spin" /> : <Sparkles />}
       {loading
-        ? "挑选中"
+        ? received
+          ? "挑选中 · " + received
+          : "挑选中"
         : active
           ? "重新推荐"
           : settings.configured

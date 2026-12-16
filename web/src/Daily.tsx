@@ -25,7 +25,7 @@ import {
   Hourglass,
   Coffee,
 } from "lucide-react";
-import { api } from "./api";
+import { aiRequest } from "./api";
 import {
   add,
   clock,
@@ -396,6 +396,7 @@ export function Daily() {
   const [picked, set] = useState<{ signature: string; answer: number[] }>(),
     [hide, filter] = useState(false),
     [thinking, wait] = useState(false),
+    [received, count] = useState(0),
     [error, failed] = useState("");
   const [drag, over] = useState(-1);
   const signature = JSON.stringify({
@@ -421,12 +422,19 @@ export function Daily() {
       return;
     }
     wait(true);
+    count(0);
     failed("");
     try {
-      const answer = await api<number[]>("classify", {
-        ...JSON.parse(signature),
-        force,
-      });
+      const answer = await aiRequest<number[]>(
+        "classify",
+        {
+          ...JSON.parse(signature),
+          force,
+        },
+        (event) => {
+          if (valid() && event.type === "progress") count(event.count);
+        },
+      );
       if (valid()) {
         set({ signature, answer });
         if (force) notice("分类已更新，保留手动调整");
@@ -496,7 +504,9 @@ export function Daily() {
             >
               {thinking ? <RefreshCw className="spin" /> : <Sparkles />}
               {thinking
-                ? "分类中"
+                ? received
+                  ? "分类中 · " + received
+                  : "分类中"
                 : ai
                   ? "AI 已分类"
                   : settings.configured

@@ -91,14 +91,16 @@ START_REQUEST = """
       return {entries:b.board.diary.filter(e=>inside(e.date)),reports};
     }
     if (action==='summary') {
-      const result=await get('summary',payload);
+      const result=await window.osSummary(payload, count=>{
+        window[key]=JSON.stringify({progress:count});
+      });
       await check();
       return result;
     }
     throw 400;
   };
   run().then(value=>{window[key]=JSON.stringify({value});},
-      e=>{window[key]=JSON.stringify({error:Number(e)||0});});
+      e=>{window[key]=JSON.stringify({error:Number(e?.status)||Number(e)||0});});
 }
 """
 
@@ -106,6 +108,7 @@ START_REQUEST = """
 class Bridge(QObject):
     changed = Signal(object)
     warning = Signal(str)
+    progress = Signal(str)
 
     def __init__(self, page):
         super().__init__(page)
@@ -196,7 +199,7 @@ class Bridge(QObject):
             ensure_ascii=True,
         )
         generation = self.generation
-        deadline = time.monotonic() + (12 if action == "verify" else 125)
+        deadline = time.monotonic() + (12 if action == "verify" else 240)
 
         def wait():
             if generation != self.generation or not self.page.is_workspace():
@@ -213,6 +216,10 @@ class Bridge(QObject):
                 QTimer.singleShot(250, self, wait)
                 return
             result = json.loads(raw) if raw else {"error": 0}
+            if "progress" in result and action == "summary":
+                self.progress.emit(f"正在总结 Idea · 已收到 {result['progress']} 字")
+                QTimer.singleShot(200, self, wait)
+                return
             if "error" in result:
                 code = result["error"]
                 if code in (401, 403) or action == "verify":

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Sparkles } from "lucide-react";
 import { api } from "./api";
+import { useReviewStream } from "./ReviewStream";
 import { clock, day, type Report } from "./model";
 import { MarkdownEditor, RichView } from "./Markdown";
 import { useOS } from "./ui";
@@ -11,7 +12,7 @@ export function DayReview() {
   const { board, date, today, settings, go, notice } = useOS();
   const [data, show] = useState<DailyData>();
   const [extra, edit] = useState<string>();
-  const [busy, wait] = useState(false);
+  const { busy, generate: stream, preview } = useReviewStream(date);
   const [error, fail] = useState("");
   const [refresh, reload] = useState(0);
   useEffect(() => {
@@ -40,15 +41,13 @@ export function DayReview() {
   const notes = extra ?? report?.extra ?? "";
   async function generate() {
     if (!settings.configured) return go("settings");
-    wait(true);
+    fail("");
     try {
-      await api("reviews", { kind: "day", date, extra: notes });
+      await stream({ kind: "day", date, extra: notes });
       reload((n) => n + 1);
       notice("每日复盘已保存到云端");
     } catch (e) {
       fail((e as Error).message);
-    } finally {
-      wait(false);
     }
   }
   return (
@@ -64,17 +63,18 @@ export function DayReview() {
             : date}
         </small>
       </div>
-      {report ? (
-        <RichView value={report.body} />
-      ) : (
-        <p className="muted">
-          {date > today
-            ? "当天的记录将在这里汇总。"
-            : settings.configured && settings.config.autoReview
-              ? "云端会在每天 22 点后生成日报，跨日时核对晚间补记。也可以随时手动生成。"
-              : "在 AI 设置里开启云端自动复盘后，每天的分析会显示在这里。"}
-        </p>
-      )}
+      {preview ??
+        (report ? (
+          <RichView value={report.body} />
+        ) : (
+          <p className="muted">
+            {date > today
+              ? "当天的记录将在这里汇总。"
+              : settings.configured && settings.config.autoReview
+                ? "云端会在每天 22 点后生成日报，跨日时核对晚间补记。也可以随时手动生成。"
+                : "在 AI 设置里开启云端自动复盘后，每天的分析会显示在这里。"}
+          </p>
+        ))}
       {error && (
         <p className="error" role="alert">
           {error}
