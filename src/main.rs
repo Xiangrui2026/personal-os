@@ -142,6 +142,7 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("Personal OS listening on {bind}");
     tokio::spawn(review::schedule(s.clone()));
+    tokio::spawn(model::schedule::run(s.clone()));
     axum::serve(listener, router(s)).await?;
     Ok(())
 }

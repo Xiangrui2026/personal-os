@@ -15,14 +15,16 @@ export type Task = {
   deadline: string;
   done: boolean;
   finished: string | null;
+  lastSlot?: number;
   repeat?: {
     since: string;
     until: string | null;
     time: string;
+    stop?: string;
     check: boolean;
   } | null;
 };
-export type Plan = { task: string; date: string; time: string };
+export type Plan = { task: string; date: string; time: string; stop?: string };
 export type Habit = {
   id: string;
   title: string;
@@ -31,6 +33,7 @@ export type Habit = {
   time: string;
 };
 export type Log = {
+  autoUntil?: number;
   item?: string | null;
   id: string;
   title: string;
@@ -266,10 +269,11 @@ function agenda(
         ))
     )
       continue;
+    const slot = explicit ?? rule;
     items.push({
       id: t.id,
       title: t.title,
-      time: explicit?.time ?? rule?.time ?? "",
+      time: slot?.stop ? slot.time + "–" + slot.stop : (slot?.time ?? ""),
       daily: !!rule?.check,
       recurring: !!rule,
       done: rule ? states.get(t.id) === "done" : t.done,
@@ -329,9 +333,15 @@ export function toggle(b: Board, item: string, date: string) {
   } else
     tick(b, item, date, statusFor(b, item, date) === "done" ? null : "done");
 }
-export function schedule(b: Board, task: string, date: string, time: string) {
+export function schedule(
+  b: Board,
+  task: string,
+  date: string,
+  time: string,
+  stop = "",
+) {
   b.plans = b.plans.filter((p) => p.task !== task || p.date !== date);
-  b.plans.push({ task, date, time });
+  b.plans.push({ task, date, time, stop });
 }
 export function rank(b: Board, item: string, date: string, q: number) {
   b.choices = b.choices.filter((c) => c.item !== item || c.date !== date);

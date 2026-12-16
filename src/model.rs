@@ -1,3 +1,4 @@
+pub mod schedule;
 use chrono::{Datelike, Days, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,12 +47,16 @@ pub struct Task {
     finished: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repeat: Option<Repeat>,
+    #[serde(default, rename = "lastSlot", skip_serializing_if = "Option::is_none")]
+    last_slot: Option<i64>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Repeat {
     since: NaiveDate,
     until: Option<NaiveDate>,
     time: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    stop: String,
     check: bool,
 }
 #[derive(Serialize, Deserialize)]
@@ -59,6 +64,8 @@ pub struct Plan {
     task: String,
     date: NaiveDate,
     time: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    stop: String,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Habit {
@@ -89,6 +96,8 @@ pub struct Log {
     note: String,
     start: i64,
     end: Option<i64>,
+    #[serde(default, rename = "autoUntil", skip_serializing_if = "Option::is_none")]
+    auto_until: Option<i64>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Idea {
@@ -104,7 +113,10 @@ pub struct Entry {
 }
 
 fn clock(s: &str) -> bool {
-    s.is_empty() || (s.len() == 5 && NaiveTime::parse_from_str(s, "%H:%M").is_ok())
+    s.is_empty()
+        || (s.len() == 5
+            && NaiveTime::parse_from_str(s, "%H:%M")
+                .is_ok_and(|time| time.format("%H:%M").to_string() == s))
 }
 fn title(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 1024
@@ -227,6 +239,7 @@ impl Board {
                 add(&l.id)
                     && title(&l.title)
                     && l.item.as_ref().is_none_or(|v| title(v) && v.len() <= 64)
+                    && l.auto_until.is_none_or(|end| stamp(end) && end > l.start)
                     && stamp(l.start)
                     && l.end.is_none_or(|end| stamp(end) && end >= l.start)
             })
@@ -368,6 +381,7 @@ mod tests {
                 note: "".into(),
                 start: 1800000000000,
                 end: None,
+                auto_until: None,
             })
         }
         assert!(!w.valid());

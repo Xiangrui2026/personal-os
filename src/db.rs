@@ -18,6 +18,7 @@ impl Db {
  PRAGMA busy_timeout=3000;
  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS boards (owner TEXT PRIMARY KEY, version INTEGER NOT NULL, board TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS timed (owner TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS config (owner TEXT PRIMARY KEY, config TEXT NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS reports (owner TEXT, period TEXT, body TEXT NOT NULL, extra TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(owner,period));
  CREATE TABLE IF NOT EXISTS checkpoint (owner TEXT,kind TEXT,day TEXT NOT NULL,PRIMARY KEY(owner,kind));
@@ -48,26 +49,40 @@ impl Db {
             None => Ok((0, Board::default())),
         }
     }
-    fn save(&self, id: &str, version: i64, b: &Board) -> Result<i64> {
+    pub(crate) fn save(&self, id: &str, version: i64, b: &Board) -> Result<i64> {
         if !b.valid() {
             return Err(Status::UNPROCESSABLE_ENTITY);
+        }
+        if !b.valid_slots() {
+            return Err(Status::NOT_ACCEPTABLE);
         }
         let encoded = serde_json::to_string(b).map_err(|_| Status::BAD_REQUEST)?;
         if encoded.len() > 4_000_000 {
             return Err(Status::PAYLOAD_TOO_LARGE);
         }
         let rows = self.run(|c| {
-            if version == 0 {
-                c.execute(
+            let tx = c.unchecked_transaction()?;
+            let changed = if version == 0 {
+                tx.execute(
                     "INSERT OR IGNORE INTO boards VALUES(?,1,?)",
                     params![id, encoded],
                 )
             } else {
-                c.execute(
+                tx.execute(
                     "UPDATE boards SET version=version+1,board=? WHERE owner=? AND version=?",
                     params![encoded, id, version],
                 )
+            }?;
+            if changed == 1 {
+                let query = if b.has_timers() {
+                    "INSERT OR IGNORE INTO timed VALUES(?)"
+                } else {
+                    "DELETE FROM timed WHERE owner=?"
+                };
+                tx.execute(query, [id])?;
             }
+            tx.commit()?;
+            Ok(changed)
         })?;
         if rows == 1 {
             Ok(version + 1)

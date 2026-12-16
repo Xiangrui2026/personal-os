@@ -16,6 +16,7 @@ import {
   sample,
   tick,
   day,
+  clock,
   short,
   type Dialog,
   type Board,
@@ -109,6 +110,10 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
       val("through") < val("since")
     )
       return fail("循环结束日期不能早于开始日期");
+    if (val("stop") && (!val("time") || val("stop") <= val("time")))
+      return fail("固定时段需要开始时间，结束时间应在同一天且晚于开始时间");
+    if (kind === "task" && !repeat && val("time") && !val("date"))
+      return fail("请指定安排日期");
     if (kind === "schedule" && !selected) return fail("请先选择任务");
     if (kind === "examples" && b.tasks.length) return fail("工作空间已有内容");
     await complete(
@@ -151,6 +156,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     since: val("since"),
                     until: val("through") ? add(val("through"), 1) : null,
                     time: val("time"),
+                    stop: val("stop"),
                     check: data.has("check"),
                   }
                 : null,
@@ -169,12 +175,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               );
             }
             if (!repeat && val("date"))
-              schedule(board, key, val("date"), val("time"));
+              schedule(board, key, val("date"), val("time"), val("stop"));
             if (m.q !== undefined) rank(board, key, val("date") || date, m.q);
             break;
           }
           case "schedule":
-            schedule(board, selected, planDate, val("time"));
+            schedule(board, selected, planDate, val("time"), val("stop"));
             if (statusFor(board, selected, planDate) === "skip")
               tick(board, selected, planDate, null);
             break;
@@ -270,6 +276,20 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
       时间（可选）
       <input name="time" type="time" defaultValue={value} />
     </label>
+  );
+  const slotFields = (value?: { time: string; stop?: string } | null) => (
+    <>
+      <div className="split">
+        {timeField(value?.time)}
+        <label>
+          结束时间（可选）
+          <input name="stop" type="time" defaultValue={value?.stop ?? ""} />
+        </label>
+      </div>
+      <small>
+        填写起止时间即为固定时段。到点会结束当前活动并自动计时，到时停止，也可以手动提前结束。
+      </small>
+    </>
   );
   const dField = (label: string, name: string, d: string, required = true) => (
     <label>
@@ -401,17 +421,17 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                       false,
                     )}
                   </div>
-                  {timeField(task?.repeat?.time)}
+                  {slotFields(task?.repeat)}
                   <small>
                     每天独立完成，留空结束日期将持续循环。截止日期只作提醒。
                   </small>
                 </>
               )}
               {!task && !repeat && (
-                <div className="split">
+                <>
                   {dField("安排日期", "date", date, false)}
-                  {timeField()}
-                </div>
+                  {slotFields()}
+                </>
               )}
               {task && (
                 <button
@@ -444,7 +464,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     ))}
                 </select>
               </label>
-              <div className="split">
+              <div className="fields" key={planDate + selected}>
                 <label>
                   安排日期
                   <input
@@ -454,9 +474,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     onChange={(e) => onDate(e.target.value)}
                   />
                 </label>
-                <div key={planDate + selected}>
-                  {timeField(agenda?.time ?? (repeated ? rule.time : ""))}
-                </div>
+                {slotFields(agenda ?? (repeated ? rule : null))}
               </div>
               {repeated && (
                 <small>
@@ -610,6 +628,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   ))}
                 </select>
               </label>
+              {log?.autoUntil && !log.end && !switching && (
+                <small>
+                  来自固定时段，将在 {clock(log.autoUntil)} 自动结束。
+                </small>
+              )}
               <span>随笔</span>
               <MarkdownEditor
                 label="随笔"

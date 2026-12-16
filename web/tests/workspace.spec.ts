@@ -282,7 +282,7 @@ test("a repeating task shares check-in state and a linked timer, once per day", 
   await p.getByLabel("任务名称").fill("练琴");
   await p.getByLabel("每日循环").check();
   await p.getByLabel("加入每日打卡").check();
-  await p.getByLabel("时间（可选）").fill("09:20");
+  await p.getByLabel("时间（可选）", { exact: true }).fill("09:20");
   await save(p);
   await button(p, "日历").click();
   await expect(p.locator(".daylist").getByText("练琴")).toHaveCount(1);
@@ -312,4 +312,29 @@ test("a repeating task shares check-in state and a linked timer, once per day", 
   expect(b.logs[1].item).toBeNull();
   expect(rows(b, add(day(), 1), true)).toHaveLength(0);
   expect(rows(b, add(day(), 2), true)[0].done).toBe(false);
+});
+test("fixed windows allow adjacent slots and reject overlapping saves", async ({
+  page: p,
+}) => {
+  await p.goto("/#plans");
+  const create = async (title: string, start: string, stop: string) => {
+    await button(p, "新建任务").click();
+    await p.getByLabel("任务名称").fill(title);
+    await p.getByLabel("安排日期").fill(add(day(), 2));
+    await p.getByLabel("时间（可选）", { exact: true }).fill(start);
+    await p.getByLabel("结束时间（可选）").fill(stop);
+  };
+  await create("早读", "08:00", "08:30");
+  await save(p);
+  await create("晨会", "08:10", "09:00");
+  await button(p, "保存").click();
+  await expect(p.getByRole("dialog").getByText(/固定时段重叠/)).toBeVisible();
+  await p.getByLabel("时间（可选）", { exact: true }).fill("08:30");
+  await save(p);
+  await p.goto("/#calendar");
+  if (add(day(), 2).slice(0, 7) !== day().slice(0, 7))
+    await button(p, "下月").click();
+  await button(p, add(day(), 2)).click();
+  await expect(p.locator(".daylist")).toContainText("08:00–08:30");
+  await expect(p.locator(".daylist")).toContainText("08:30–09:00");
 });
