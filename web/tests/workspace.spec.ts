@@ -169,7 +169,10 @@ test("sample and responsive matrix", async ({ page: p }) => {
   await p.goto("/");
   await button(p, "载入示例，体验一天的安排").click();
   await button(p, "载入示例").click();
-  await expect(p.getByText("提交实验数据初稿")).toBeVisible();
+  await expect(p.locator(".day-review pre")).toContainText("提交实验数据初稿");
+  await expect(
+    p.locator(".quadrants").getByText("提交实验数据初稿", { exact: true }),
+  ).toBeVisible();
   await p.waitForTimeout(4200);
   await p.screenshot({ path: "test-results/daily.png", fullPage: true });
   await p.setViewportSize({ width: 390, height: 844 });
