@@ -71,8 +71,13 @@ export type Config = {
   base: string;
   autoSort: boolean;
   autoReview: boolean;
+  dailyPrompt: string;
 };
-export type Settings = { configured: boolean; config: Config };
+export type Settings = {
+  configured: boolean;
+  dailyInstruction: string;
+  config: Config;
+};
 export type Report = {
   key: string;
   body: string;
@@ -211,6 +216,7 @@ export const quadrant = [
   "不重要不紧急",
 ];
 export const periods = {
+  day: "每日",
   week: "周",
   month: "月",
   quarter: "季度",
@@ -218,6 +224,7 @@ export const periods = {
 };
 export type Period = keyof typeof periods;
 export function span(date: string, kind: Period) {
+  if (kind === "day") return { key: "day:" + date, start: date, end: date };
   const width = { week: 0, month: 1, quarter: 3, year: 12 }[kind];
   const start =
     width === 0

@@ -1,3 +1,4 @@
+import { DayReview } from "./DayReview";
 import { TimeChart } from "./TimeChart";
 import { RichView } from "./Markdown";
 import { useEffect, useMemo, useState } from "react";
@@ -567,6 +568,7 @@ export function Daily() {
         </div>
         <Summary items={items} />
       </div>
+      <DayReview key={date} />
     </>
   );
 }

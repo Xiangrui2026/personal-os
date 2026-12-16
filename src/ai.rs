@@ -25,6 +25,8 @@ pub struct Config {
     pub base: String,
     pub auto_sort: bool,
     pub auto_review: bool,
+    #[serde(default)]
+    pub daily_prompt: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -34,6 +36,7 @@ impl Default for Config {
             base: String::new(),
             auto_sort: true,
             auto_review: false,
+            daily_prompt: String::new(),
         }
     }
 }
@@ -64,7 +67,9 @@ pub fn credentials(s: &App, id: &str) -> Result<(Config, String)> {
 
 pub async fn settings(State(s): State<App>, user: User) -> Result<Json<Value>> {
     let (config, key) = credentials(&s, &user.sub)?;
-    Ok(Json(json!({"config":config,"configured":!key.is_empty()})))
+    Ok(Json(
+        json!({"config":config,"configured":!key.is_empty(),"dailyInstruction":crate::review::DAILY_PROMPT}),
+    ))
 }
 
 pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> Result<Status> {
@@ -90,6 +95,7 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
         || !key.bytes().all(|b| b.is_ascii_graphic())
         || cfg.model.trim().is_empty()
         || cfg.model.len() > 160
+        || cfg.daily_prompt.len() > 16000
     {
         return Err(BAD);
     }

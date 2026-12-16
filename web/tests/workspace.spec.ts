@@ -338,3 +338,42 @@ test("fixed windows allow adjacent slots and reject overlapping saves", async ({
   await expect(p.locator(".daylist")).toContainText("08:00–08:30");
   await expect(p.locator(".daylist")).toContainText("08:30–09:00");
 });
+test("daily board previews all inputs, shows the cloud report and separates prompt settings", async ({
+  page: p,
+}) => {
+  await p.goto("/#daily");
+  await button(p, "速记").click();
+  await p.getByLabel("富文本正文", { exact: true }).fill("日复盘材料示例");
+  await save(p);
+  const panel = p.getByRole("region", { name: "每日复盘" });
+  await panel.getByText("查看当天复盘材料").click();
+  await expect(panel.locator("pre")).toContainText("日复盘材料示例");
+  await panel.getByText("补充当天材料").click();
+  await panel.getByLabel("当天补充材料", { exact: true }).fill("补充事实");
+  await button(p, "设置复盘服务").click();
+  await p.getByText("查看每日复盘主提示词").click();
+  await expect(p.getByText(/你是 Personal OS 的每日复盘助手/)).toBeVisible();
+  await p.getByLabel("每日复盘补充提示词").fill("关注阅读时长");
+  await p.route("**/api/daily?*", (r) =>
+    r.fulfill({
+      json: {
+        material: "当天材料",
+        report: {
+          key: "day:" + day(),
+          body: "**当天整体情况**",
+          extra: "资料",
+          created: Date.now(),
+        },
+      },
+    }),
+  );
+  await p.goto("/#daily");
+  await expect(panel.locator("strong")).toContainText("当天整体情况");
+  await panel.getByText(/补充当天材料/).click();
+  await expect(panel.getByLabel("当天补充材料", { exact: true })).toHaveValue(
+    "资料",
+  );
+  await button(p, "历史复盘").click();
+  await button(p, "每日复盘").click();
+  await expect(p.locator(".review-layout h2")).toHaveText("每日复盘");
+});

@@ -102,6 +102,7 @@ fn router(s: App) -> Router {
         .route("/api/settings", get(ai::settings).put(ai::update))
         .route("/api/classify", post(ai::classify))
         .route("/api/summary", post(ai::summary))
+        .route("/api/daily", get(review::daily))
         .route("/api/reviews", get(review::list).post(review::generate))
         .fallback_service(ServeDir::new("web/dist"))
         .layer(DefaultBodyLimit::max(4_500_000))
@@ -158,7 +159,12 @@ mod tests {
         let mut service = Arc::try_unwrap(s).ok().unwrap();
         service.demo = false;
         let app = router(Arc::new(service));
-        for path in ["/api/board", "/api/reviews", "/api/settings"] {
+        for path in [
+            "/api/board",
+            "/api/reviews",
+            "/api/settings",
+            "/api/daily?date=2026-01-01",
+        ] {
             let r = app
                 .clone()
                 .oneshot(Request::get(path).body(Body::empty()).unwrap())

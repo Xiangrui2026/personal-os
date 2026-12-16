@@ -21,6 +21,7 @@ impl Db {
  CREATE TABLE IF NOT EXISTS timed (owner TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS config (owner TEXT PRIMARY KEY, config TEXT NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS reports (owner TEXT, period TEXT, body TEXT NOT NULL, extra TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(owner,period));
+ CREATE TABLE IF NOT EXISTS report_inputs (owner TEXT, period TEXT, fingerprint TEXT NOT NULL, PRIMARY KEY(owner,period));
  CREATE TABLE IF NOT EXISTS checkpoint (owner TEXT,kind TEXT,day TEXT NOT NULL,PRIMARY KEY(owner,kind));
  CREATE TABLE IF NOT EXISTS cache(owner TEXT,kind TEXT,signature TEXT,value TEXT NOT NULL,PRIMARY KEY(owner,kind));")?;
         Ok(Db(Mutex::new(c)))

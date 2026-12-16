@@ -1,0 +1,127 @@
+import { useEffect, useState } from "react";
+import { RefreshCw, Sparkles } from "lucide-react";
+import { api } from "./api";
+import { clock, day, type Report } from "./model";
+import { MarkdownEditor, RichView } from "./Markdown";
+import { useOS } from "./ui";
+
+type DailyData = { report: Report | null; material: string };
+
+export function DayReview() {
+  const { board, date, today, settings, go, notice } = useOS();
+  const [data, show] = useState<DailyData>();
+  const [extra, edit] = useState<string>();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [refresh, reload] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    async function check() {
+      try {
+        const result = await api<DailyData>("daily?date=" + date);
+        if (!disposed) {
+          show(result);
+          fail("");
+        }
+      } catch (e) {
+        if (!disposed) fail((e as Error).message);
+      }
+    }
+    check();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) check();
+    }, 60000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [board, date, refresh]);
+  const report = data?.report;
+  const notes = extra ?? report?.extra ?? "";
+  async function generate() {
+    if (!settings.configured) return go("settings");
+    wait(true);
+    try {
+      await api("reviews", { kind: "day", date, extra: notes });
+      reload((n) => n + 1);
+      notice("每日复盘已保存到云端");
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section className="panel day-review" aria-label="每日复盘">
+      <div className="row">
+        <h2>
+          <Sparkles />
+          每日复盘
+        </h2>
+        <small>
+          {report
+            ? "云端 · " + day(report.created) + " " + clock(report.created)
+            : date}
+        </small>
+      </div>
+      {report ? (
+        <RichView value={report.body} />
+      ) : (
+        <p className="muted">
+          {date > today
+            ? "当天的记录将在这里汇总。"
+            : settings.configured && settings.config.autoReview
+              ? "云端会在每天 22 点后生成日报，跨日时核对晚间补记。也可以随时手动生成。"
+              : "在 AI 设置里开启云端自动复盘后，每天的分析会显示在这里。"}
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {date <= today && (
+        <>
+          <details>
+            <summary>查看当天复盘材料</summary>
+            <pre>{data?.material || "暂无当日记录"}</pre>
+            <small>
+              当前记录与补充材料将发给所选 AI 服务商，计时中记录按读取时长计算。
+            </small>
+          </details>
+          <details>
+            <summary>补充当天材料{notes.trim() ? " · 已填写" : ""}</summary>
+            <MarkdownEditor
+              label="当天补充材料"
+              value={notes}
+              onChange={edit}
+              rows={3}
+            />
+            <small>
+              生成时随报告保存。通用的每日补充提示词在 AI 设置中编辑。
+            </small>
+          </details>
+          <div className="actions">
+            <button
+              className="soft"
+              disabled={busy || (!data && !error)}
+              onClick={generate}
+            >
+              {busy ? <RefreshCw className="spin" /> : <Sparkles />}
+              {busy
+                ? "正在分析…"
+                : !settings.configured
+                  ? "设置复盘服务"
+                  : report
+                    ? "更新当天复盘"
+                    : "生成当天复盘"}
+            </button>
+            <button className="text-btn" onClick={() => go("reviews")}>
+              历史复盘
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
