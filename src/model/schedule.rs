@@ -172,7 +172,7 @@ impl Board {
         changed
     }
 }
-fn minutes(s: &str) -> i64 {
+pub(super) fn minutes(s: &str) -> i64 {
     NaiveTime::parse_from_str(s, "%H:%M")
         .map(|t| i64::from(t.num_seconds_from_midnight() / 60))
         .unwrap_or_default()

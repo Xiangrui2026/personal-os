@@ -168,3 +168,39 @@
     padding-block: 6px;
   }
 }
+.queue .actions {
+  gap: 5px;
+}
+.queue .ai-action {
+  padding: 7px 9px;
+}
+.suggest-summary {
+  margin: 0 0 11px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #62708a;
+}
+.suggest-summary strong {
+  font-weight: 600;
+  color: #504ab9;
+}
+.suggest-summary .text-btn {
+  font-size: 12px;
+  padding: 0 2px;
+}
+.pick-reason {
+  display: block;
+  margin-top: 5px;
+  color: #504ab9;
+  line-height: 1.55;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.queue .all-picks {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 38px;
+  color: #245ac8;
+  background: #f5f8ff;
+  border-color: #d5e1fa;
+}

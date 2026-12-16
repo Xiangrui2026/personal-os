@@ -7,6 +7,7 @@ import {
   unscheduled,
   type Task,
 } from "./model";
+import { useTaskSuggestions } from "./TaskSuggestions";
 import { useOS } from "./ui";
 import "./queue.css";
 
@@ -16,7 +17,7 @@ const dayAt = (x: number, y: number) =>
     ?.dataset.calendarDay;
 
 export function useCalendarQueue() {
-  const { board, busy, date, today, open, setDate, save } = useOS();
+  const { board, busy, date, today, open, setDate, save, version } = useOS();
   const [drag, setDrag] = useState("");
   const [over, hover] = useState("");
   const [finger, move] = useState<{
@@ -24,38 +25,55 @@ export function useCalendarQueue() {
     y: number;
     title: string;
   } | null>(null);
-  const [last, remember] = useState<{ id: string; day: string }>();
+  const [last, remember] = useState<{
+    ids: string[];
+    day: string;
+    version: number;
+  }>();
   const [query, search] = useState("");
   const waiting = unscheduled(board);
   const group = new Map(board.groups.map((g) => [g.id, g.title]));
-  const visible = waiting.filter((t) =>
-    (t.title + " " + group.get(t.group))
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
-  const canUndo =
-    last &&
-    board.plans.some(
-      (p) => p.task === last.id && p.date === last.day && !p.time && !p.stop,
-    );
+  const suggestions = useTaskSuggestions(waiting);
+  const visible = suggestions.active
+    ? suggestions.picks
+    : waiting
+        .filter((t) =>
+          (t.title + " " + group.get(t.group))
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+        )
+        .map((task) => ({ task, reason: "" }));
+  const canUndo = last && last.version === version;
   function end() {
     setDrag("");
     hover("");
     move(null);
   }
-  async function place(id: string, day?: string) {
+  async function place(ids: string[], day?: string) {
     end();
-    const task = waiting.find((t) => t.id === id);
-    if (!task || !day || busy) return;
+    if (
+      !day ||
+      busy ||
+      !ids.length ||
+      !ids.every((id) => waiting.some((t) => t.id === id))
+    )
+      return;
+    const label =
+      ids.length === 1
+        ? "「" + waiting.find((t) => t.id === ids[0])!.title + "」"
+        : ids.length + " 项任务";
     if (
       await save(
-        (b) => schedule(b, id, day, ""),
-        "「" + task.title + "」已排入 " + short(day),
+        (b) => {
+          for (const id of ids) schedule(b, id, day, "");
+        },
+        label + "已排入 " + short(day),
       )
     ) {
-      remember({ id, day });
+      remember({ ids, day, version: version + 1 });
+      suggestions.placed(day, ids.length);
       setDate(day);
-      if (waiting.length === 1) search("");
+      if (waiting.length === ids.length) search("");
     }
   }
   async function undo() {
@@ -64,7 +82,10 @@ export function useCalendarQueue() {
       await save((b) => {
         b.plans = b.plans.filter(
           (p) =>
-            p.task !== last.id || p.date !== last.day || !!p.time || !!p.stop,
+            !last.ids.includes(p.task) ||
+            p.date !== last.day ||
+            !!p.time ||
+            !!p.stop,
         );
       }, "已放回待安排")
     )
@@ -90,7 +111,8 @@ export function useCalendarQueue() {
       },
       onDrop: (e: DragEvent) => {
         e.preventDefault();
-        if (drag && drag === e.dataTransfer.getData(mime)) void place(drag, d);
+        if (drag && drag === e.dataTransfer.getData(mime))
+          void place([drag], d);
         else end();
       },
     };
@@ -115,7 +137,7 @@ export function useCalendarQueue() {
         if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
         const d = dayAt(e.clientX, e.clientY);
         e.currentTarget.releasePointerCapture(e.pointerId);
-        void place(task.id, d);
+        void place([task.id], d);
       },
       onPointerCancel: end,
     };
@@ -127,17 +149,23 @@ export function useCalendarQueue() {
           <Inbox />
           待安排 <small>{waiting.length}</small>
         </h3>
-        <button
-          className="icon"
-          aria-label="添加待安排任务"
-          onClick={() => open({ kind: "task", unscheduled: true })}
-        >
-          <Plus />
-        </button>
+        <div className="actions">
+          {suggestions.trigger}
+          <button
+            className="icon"
+            aria-label="添加待安排任务"
+            onClick={() => open({ kind: "task", unscheduled: true })}
+          >
+            <Plus />
+          </button>
+        </div>
       </div>
       {canUndo && (
         <div className="placed" role="status">
-          <span>已排入 {short(last.day)}</span>
+          <span>
+            已排入 {short(last.day)}
+            {last.ids.length > 1 ? " · " + last.ids.length + " 项" : ""}
+          </span>
           <button disabled={busy} onClick={undo} className="text-btn">
             <Undo2 />
             撤销排期
@@ -149,7 +177,8 @@ export function useCalendarQueue() {
           <p>
             拖到日历，或点右侧按钮排入 <b>{short(date)}</b>
           </p>
-          {(waiting.length > 5 || !!query) && (
+          {suggestions.summary}
+          {!suggestions.active && (waiting.length > 5 || !!query) && (
             <input
               type="search"
               placeholder="搜索任务或任务组"
@@ -159,7 +188,7 @@ export function useCalendarQueue() {
             />
           )}
           <div className="queue-list">
-            {visible.map((t) => (
+            {visible.map(({ task: t, reason }) => (
               <div
                 key={t.id}
                 className={"queued-task" + (drag === t.id ? " dragging" : "")}
@@ -191,13 +220,14 @@ export function useCalendarQueue() {
                       </span>
                     )}
                   </small>
+                  {reason && <span className="pick-reason">{reason}</span>}
                 </button>
                 <button
                   className="icon place"
                   disabled={busy}
                   title={"排入 " + short(date)}
                   aria-label={"将 " + t.title + " 安排到 " + date}
-                  onClick={() => place(t.id, date)}
+                  onClick={() => place([t.id], date)}
                 >
                   <CalendarPlus />
                 </button>
@@ -205,6 +235,21 @@ export function useCalendarQueue() {
             ))}
             {!visible.length && <small>没有匹配的任务</small>}
           </div>
+          {suggestions.active && visible.length > 1 && (
+            <button
+              className="btn all-picks"
+              disabled={busy}
+              onClick={() =>
+                place(
+                  visible.map((v) => v.task.id),
+                  date,
+                )
+              }
+            >
+              <CalendarPlus />
+              将这 {visible.length} 项排入 {short(date)}
+            </button>
+          )}
         </>
       ) : (
         <button

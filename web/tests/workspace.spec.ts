@@ -603,3 +603,104 @@ test("typed importance survives editing, influences the matrix and can be cleare
   const { board } = await (await request.get("/api/board")).json();
   expect(board.tasks[0]).not.toHaveProperty("importance");
 });
+
+async function fillBacklog(p: Page) {
+  await p.goto("/#plans");
+  for (const [i, title] of [
+    "整理封面",
+    "联系导师",
+    "提交申请",
+    "核对表格",
+  ].entries()) {
+    await button(p, "新建任务").click();
+    await p.getByLabel("任务名称").fill(title);
+    if (i === 0) await p.getByLabel("重要性").selectOption("low");
+    if (i === 1) await p.getByLabel("重要性").selectOption("high");
+    if (i === 2) await p.getByLabel("截止日期").fill(day());
+    await save(p);
+  }
+  await button(p, "日历").click();
+}
+
+test("deadline and importance suggestions are optional, reversible and scoped to one day", async ({
+  page: p,
+  request,
+}) => {
+  await fillBacklog(p);
+  await button(p, "推荐任务").click();
+  const queue = p.getByRole("region", { name: "待安排任务" });
+  await expect(queue.getByText("规则推荐 · 3 项")).toBeVisible();
+  await expect(queue.locator(".queued-task strong")).toHaveText([
+    "提交申请",
+    "联系导师",
+    "核对表格",
+  ]);
+  await expect(queue.locator(".pick-reason").first()).toHaveText("当天截止");
+  const board = async () =>
+    (await (await request.get("/api/board")).json()).board;
+  expect((await board()).plans).toHaveLength(0);
+  await p.screenshot({ path: "test-results/recommended.png", fullPage: true });
+  await queue.getByRole("button", { name: /将这 3 项排入/ }).click();
+  await expect(p.locator(".daylist .taskline")).toHaveCount(3);
+  expect((await board()).plans.map((v: { date: string }) => v.date)).toEqual([
+    day(),
+    day(),
+    day(),
+  ]);
+  await button(p, "撤销排期").click();
+  await expect(queue.locator(".queued-task")).toHaveCount(4);
+  expect((await board()).plans).toHaveLength(0);
+});
+
+test("AI picks support individual placement, and switching dates clears stale results", async ({
+  page: p,
+  request,
+}) => {
+  await p.route("**/api/settings", async (route) => {
+    const original = await route.fetch();
+    await route.fulfill({
+      json: { ...(await original.json()), configured: true },
+    });
+  });
+  await fillBacklog(p);
+  const { board, version } = await (await request.get("/api/board")).json();
+  let calls = 0;
+  await p.route("**/api/recommend", async (route) => {
+    const data = route.request().postDataJSON();
+    expect(data).toEqual({ date: day(), version, ai: true, force: false });
+    calls++;
+    await route.fulfill({
+      json: {
+        date: data.date,
+        version,
+        source: "ai",
+        openCount: 0,
+        fixedMinutes: 0,
+        items: [
+          { id: board.tasks[1].id, reason: "对课题进度重要，适合提前沟通" },
+          { id: board.tasks[2].id, reason: "今天截止，留出提交时间" },
+        ],
+      },
+    });
+  });
+  await button(p, "AI 推荐").click();
+  await expect(p.getByText("AI 推荐 · 2 项")).toBeVisible();
+  await expect(p.locator(".pick-reason").first()).toHaveText(
+    "对课题进度重要，适合提前沟通",
+  );
+  await p.setViewportSize({ width: 390, height: 920 });
+  await p.screenshot({
+    path: "test-results/recommended-mobile.png",
+    fullPage: true,
+  });
+  await button(p, "将 联系导师 安排到 " + day()).click();
+  await expect(p.locator(".daylist").getByText("联系导师")).toBeVisible();
+  await expect(p.getByText("AI 推荐 · 1 项")).toBeVisible();
+  await button(p, add(day(), 1)).click();
+  await expect(p.locator(".pick-reason")).toHaveCount(0);
+  await expect(p.locator(".queued-task")).toHaveCount(3);
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  expect(calls).toBe(1);
+});

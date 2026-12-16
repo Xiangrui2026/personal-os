@@ -104,6 +104,7 @@ fn router(s: App) -> Router {
         .route("/api/board", get(db::load).put(db::save))
         .route("/api/settings", get(ai::settings).put(ai::update))
         .route("/api/classify", post(ai::classify))
+        .route("/api/recommend", post(ai::recommend::suggest))
         .route("/api/summary", post(ai::summary))
         .route("/api/daily", get(review::daily))
         .route("/api/reviews", get(review::list).post(review::generate))

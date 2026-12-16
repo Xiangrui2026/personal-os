@@ -190,6 +190,7 @@ mod tests {
             ("DELETE", "/api/tokens/x"),
             ("POST", "/api/reviews"),
             ("POST", "/api/classify"),
+            ("POST", "/api/recommend"),
             ("POST", "/api/summary"),
             ("POST", "/api/logout"),
         ] {

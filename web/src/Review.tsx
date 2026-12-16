@@ -496,7 +496,8 @@ export function Preferences() {
           />
         </label>
         <p className="muted">
-          服务端加密保存密钥。调用可能产生费用，失败时不会自动转给其他服务商。
+          服务端加密保存密钥。调用可能产生费用，失败时不会自动转给其他服务商。点击日历中的「AI
+          推荐」会发送候选任务、组和目标名称、截止日、重要性及当日待办数量和固定时长。
         </p>
         <label className="opt">
           <input
