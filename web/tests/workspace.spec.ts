@@ -407,3 +407,23 @@ test("a personal AccessToken is displayed once, scoped, and revocable", async ({
   await expect(section.getByText("测试助手")).toHaveCount(0);
   expect((await request.get("/api/board", { headers })).status()).toBe(401);
 });
+test("native capture opens an idea without discarding another draft", async ({
+  page: p,
+}) => {
+  await p.goto("/#daily");
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("正在编辑");
+  const capture = () =>
+    p.evaluate(() => window.dispatchEvent(new Event("personal-os:capture")));
+  await capture();
+  await expect(p.getByLabel("任务名称")).toHaveValue("正在编辑");
+  await button(p, "取消").click();
+  await capture();
+  await expect(p.getByRole("dialog", { name: "Idea 速记" })).toBeVisible();
+  const snapshot = await p.evaluate(() => window.osSnapshot);
+  expect(snapshot).toMatchObject({
+    account: "local-test",
+    version: expect.any(Number),
+  });
+  expect(snapshot).not.toHaveProperty("diary");
+});

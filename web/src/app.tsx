@@ -298,6 +298,7 @@ function App() {
     if (!state) return;
     windowData({
       account: state.account,
+      version: state.version,
       date: today,
       items: rows(state.board, today, true).map((r) => ({
         title: r.title,
@@ -307,6 +308,12 @@ function App() {
       ideas: state.board.ideas.map((i) => ({ id: i.id, created: i.created })),
     });
   }, [state, today]);
+  useEffect(() => {
+    if (!state) return;
+    const capture = () => open((current) => current ?? { kind: "idea" });
+    window.addEventListener("personal-os:capture", capture);
+    return () => window.removeEventListener("personal-os:capture", capture);
+  }, [state?.account]);
   async function save(action: (b: Board) => void, message?: string) {
     if (!state || saving.current) return false;
     const board = structuredClone(state.board);
