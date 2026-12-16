@@ -105,7 +105,9 @@ function Login({ reason }: { reason: string }) {
           <a className="btn primary" href="/login">
             通过 IAM 登录 <ArrowRight />
           </a>
-          <small>登录后可访问你的任务、时间记录与日记。</small>
+          <small>
+            在自己的设备上，登录时可勾选「信任此设备」保持登录 5 天。
+          </small>
         </div>
       </section>
     </div>
@@ -262,7 +264,7 @@ function App() {
         if (date === today) setDate(d);
         changeDay(d);
       }
-      if (saving.current) return;
+      if (saving.current || document.hidden) return;
       try {
         const current = version.current;
         const snap = await api<Snapshot>("board?since=" + current);

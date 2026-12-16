@@ -1,3 +1,4 @@
+use crate::secrets::{seal, unseal};
 use crate::{
     App, Status,
     auth::User,
@@ -7,7 +8,6 @@ use crate::{
 use axum::{Json, extract::State};
 use chrono::NaiveDate;
 use reqwest::{Client, Url};
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -44,32 +44,6 @@ pub struct Update {
     remove: bool,
 }
 
-fn cipher(master: &[u8; 32]) -> LessSafeKey {
-    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, master).unwrap())
-}
-fn seal(master: &[u8; 32], id: &str, key: &str) -> Result<Vec<u8>> {
-    let iv = rand::random::<[u8; 12]>();
-    let mut data = key.as_bytes().to_owned();
-    cipher(master)
-        .seal_in_place_append_tag(
-            Nonce::assume_unique_for_key(iv),
-            Aad::from(id.as_bytes()),
-            &mut data,
-        )
-        .map_err(|_| FAIL)?;
-    Ok([iv.as_slice(), data.as_slice()].concat())
-}
-fn unseal(master: &[u8; 32], id: &str, mut bytes: Vec<u8>) -> Result<String> {
-    let (iv, data) = bytes.split_at_mut_checked(12).ok_or(FAIL)?;
-    let key = cipher(master)
-        .open_in_place(
-            Nonce::try_assume_unique_for_key(iv).map_err(|_| FAIL)?,
-            Aad::from(id.as_bytes()),
-            data,
-        )
-        .map_err(|_| FAIL)?;
-    String::from_utf8(key.to_vec()).map_err(|_| FAIL)
-}
 pub fn credentials(s: &App, id: &str) -> Result<(Config, String)> {
     let row: Option<(String, Vec<u8>)> = s.db.run(|c| {
         c.query_row(

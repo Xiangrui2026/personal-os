@@ -3,6 +3,7 @@ mod auth;
 mod db;
 mod model;
 mod review;
+mod secrets;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -20,6 +21,7 @@ type App = Arc<Service>;
 struct Service {
     db: db::Db,
     auth: Mutex<auth::Store>,
+    session_locks: [Mutex<()>; 32],
     secret: String,
     origin: String,
     demo: bool,
@@ -61,6 +63,7 @@ fn service(demo: bool, path: &str) -> anyhow::Result<App> {
     Ok(Arc::new(Service {
         db: db::Db::open(path)?,
         auth: Default::default(),
+        session_locks: Default::default(),
         secret,
         origin,
         demo,

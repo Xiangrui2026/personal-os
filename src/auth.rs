@@ -1,3 +1,4 @@
+use crate::secrets::{seal, unseal};
 use crate::{App, Status};
 use axum::{
     extract::{FromRequestParts, Query, State},
@@ -5,10 +6,10 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Arc};
-use tokio::sync::Mutex;
+use std::collections::HashMap;
 
 const CLIENT: &str = "personal-os";
 const ISSUER: &str = "https://iam.shitpool.click/identity/realms/maggot-iam";
@@ -26,11 +27,12 @@ struct Flow {
     state: String,
     verifier: String,
 }
-#[derive(Clone)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 pub struct User {
     pub sub: String,
     pub name: String,
 }
+#[derive(Deserialize, serde::Serialize)]
 struct Session {
     user: User,
     until: i64,
@@ -40,7 +42,6 @@ struct Session {
 #[derive(Default)]
 pub struct Store {
     flows: HashMap<String, Flow>,
-    sessions: HashMap<String, Arc<Mutex<Session>>>,
 }
 fn cookie(h: &HeaderMap, key: &str) -> String {
     h.get_all(header::COOKIE)
@@ -83,8 +84,7 @@ pub async fn login(State(s): State<App>) -> Result<Response, Status> {
     .unwrap();
     let mut db = s.auth.lock().await;
     db.flows.retain(|_, f| f.until > now());
-    db.sessions
-        .retain(|_, session| session.try_lock().map(|v| v.until > now()).unwrap_or(true));
+
     if db.flows.len() >= 512 {
         return Err(Status::TOO_MANY_REQUESTS);
     }
@@ -155,8 +155,8 @@ async fn exchange(s: &App, fields: &[(&str, &str)]) -> Result<Session, Status> {
                 .preferred_username
                 .unwrap_or_else(|| "我的空间".into()),
         },
-        until: now() + t.refresh_expires_in.min(86400),
-        renew: now() + (t.expires_in - 20).clamp(5, 240),
+        until: now() + t.refresh_expires_in.min(5 * 86400),
+        renew: now() + 1800,
         refresh: t.refresh_token,
     })
 }
@@ -183,15 +183,66 @@ pub async fn callback(State(s): State<App>, h: HeaderMap, Query(q): Query<Callba
     };
     let id = random();
     let mut r = Redirect::to("/").into_response();
-    let mut db = s.auth.lock().await;
-    db.sessions.remove(&cookie(&h, SID));
-    if db.sessions.len() >= 1024 {
-        return Status::SERVICE_UNAVAILABLE.into_response();
+    if forget(&s, &cookie(&h, SID)).is_err() || store(&s, &id, &session, true).is_err() {
+        return failed();
     }
     set(&mut r, SID, &id, session.until - now());
     set(&mut r, FLOW, "", 0);
-    db.sessions.insert(id, Arc::new(Mutex::new(session)));
     r
+}
+
+fn digest(id: &str) -> String {
+    format!("session:{:x}", Sha256::digest(id.as_bytes()))
+}
+fn forget(s: &App, id: &str) -> Result<(), Status> {
+    s.db.run(|c| {
+        c.execute(
+            "DELETE FROM sessions WHERE id=? OR expires<=?",
+            params![digest(id), now()],
+        )
+    })?;
+    Ok(())
+}
+fn store(s: &App, id: &str, session: &Session, create: bool) -> Result<(), Status> {
+    let key = digest(id);
+    let raw = serde_json::to_string(session).map_err(|_| Status::INTERNAL_SERVER_ERROR)?;
+    let encrypted = seal(&s.master, &key, &raw)?;
+    let rows = s.db.run(|c| {
+        if create {
+            c.execute(
+                "INSERT INTO sessions VALUES(?,?,?)",
+                params![key, session.until, encrypted],
+            )
+        } else {
+            c.execute(
+                "UPDATE sessions SET expires=?,sealed=? WHERE id=?",
+                params![session.until, encrypted, key],
+            )
+        }
+    })?;
+    if rows == 1 {
+        Ok(())
+    } else {
+        Err(Status::UNAUTHORIZED)
+    }
+}
+fn restore(s: &App, id: &str) -> Result<Session, Status> {
+    if id.is_empty() {
+        return Err(Status::UNAUTHORIZED);
+    }
+    let key = digest(id);
+    let data =
+        s.db.run(|c| {
+            c.query_row(
+                "SELECT sealed FROM sessions WHERE id=? AND expires>?",
+                params![key, now()],
+                |r| r.get::<_, Vec<u8>>(0),
+            )
+            .optional()
+        })?
+        .ok_or(Status::UNAUTHORIZED)?;
+    let raw = unseal(&s.master, &key, data)?;
+    serde_json::from_str(&raw).map_err(|_| Status::UNAUTHORIZED)
 }
 
 impl FromRequestParts<App> for User {
@@ -212,15 +263,10 @@ impl FromRequestParts<App> for User {
             });
         }
         let id = cookie(&p.headers, SID);
-        let lock = s
-            .auth
-            .lock()
-            .await
-            .sessions
-            .get(&id)
-            .cloned()
-            .ok_or(Status::UNAUTHORIZED)?;
-        let mut session = lock.lock().await;
+        // Serialize refresh token rotation even when several tabs reconnect together.
+        let slot = usize::from(Sha256::digest(id.as_bytes())[0]) % s.session_locks.len();
+        let _guard = s.session_locks[slot].lock().await;
+        let mut session = restore(s, &id)?;
         if p.method != axum::http::Method::GET
             && p.headers.get("x-personal-os").and_then(|v| v.to_str().ok())
                 != Some(&session.user.sub)
@@ -243,14 +289,51 @@ impl FromRequestParts<App> for User {
                 return Err(Status::UNAUTHORIZED);
             }
             next.until = next.until.min(session.until);
-            *session = next;
+            store(s, &id, &next, false)?;
+            session = next;
         }
-        Ok(session.user.clone())
+        Ok(session.user)
     }
 }
 pub async fn logout(State(s): State<App>, _user: User, h: HeaderMap) -> Response {
-    s.auth.lock().await.sessions.remove(&cookie(&h, SID));
+    if let Err(e) = forget(&s, &cookie(&h, SID)) {
+        return e.into_response();
+    }
     let mut r = Status::NO_CONTENT.into_response();
     set(&mut r, SID, "", 0);
     r
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn trusted_sessions_survive_restart_and_logout_revokes() {
+        let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));
+        let path = file.to_str().unwrap();
+        let app = crate::service(true, path).unwrap();
+        let user = User {
+            sub: "alice".into(),
+            name: "profile".into(),
+        };
+        let id = random();
+        let session = Session {
+            user,
+            until: now() + 5 * 86400,
+            renew: now() + 1800,
+            refresh: "sample-refresh-secret".into(),
+        };
+        store(&app, &id, &session, true).unwrap();
+        drop(app);
+        let app = crate::service(true, path).unwrap();
+        assert!(restore(&app, &id).unwrap().until > now() + 4 * 86400);
+        assert!(restore(&app, &random()).is_err());
+        let data = std::fs::read(&file).unwrap();
+        let raw = String::from_utf8_lossy(&data);
+        assert!(!raw.contains("sample-refresh-secret") && !raw.contains(&id));
+        forget(&app, &id).unwrap();
+        assert!(restore(&app, &id).is_err());
+        assert_eq!(store(&app, &id, &session, false), Err(Status::UNAUTHORIZED));
+        drop(app);
+        std::fs::remove_file(file).unwrap();
+    }
 }
