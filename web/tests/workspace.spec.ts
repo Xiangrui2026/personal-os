@@ -584,14 +584,20 @@ test("typed importance survives editing, influences the matrix and can be cleare
   await expect(p.locator(".q2").getByText("回收包装")).toBeVisible();
   await p.reload();
   await button(p, "目标与任务").click();
-  await p.getByText("回收包装").click();
+  await p
+    .locator(".group .taskline")
+    .getByText("回收包装", { exact: true })
+    .click();
   await expect(p.getByLabel("重要性")).toHaveValue("low");
   await p.getByLabel("重要性").selectOption("high");
   await save(p);
   await p.getByRole("button", { name: /^每日看板/ }).click();
   await expect(p.locator(".q0").getByText("回收包装")).toBeVisible();
   await button(p, "目标与任务").click();
-  await p.getByText("回收包装").click();
+  await p
+    .locator(".group .taskline")
+    .getByText("回收包装", { exact: true })
+    .click();
   await p.getByLabel("重要性").selectOption("");
   await save(p);
   const { board } = await (await request.get("/api/board")).json();
