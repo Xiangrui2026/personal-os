@@ -58,6 +58,8 @@ class Client:
             with self._http.open(req, timeout=30) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
+            # HTTPError also owns the response stream. Close it before reporting JSON.
+            exc.close()
             messages = {
                 401: "Access token is invalid, expired or revoked.",
                 403: "This operation is outside the token's permissions.",
