@@ -25,6 +25,7 @@ export type Habit = {
   time: string;
 };
 export type Log = {
+  item?: string | null;
   id: string;
   title: string;
   note: string;

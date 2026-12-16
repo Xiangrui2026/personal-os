@@ -237,3 +237,39 @@ test("per-section templates, formulas and history", async ({ page: p }) => {
   await expect(field).toHaveValue("保存原文 $x^2$");
   await expect(p.getByLabel("今天发生了什么", { exact: true })).toHaveValue("");
 });
+test("timeline shows colored task segments and per-task percentages", async ({
+  page: p,
+  request,
+}) => {
+  const current = await (await request.get("/api/board")).json();
+  const date = add(day(), -1),
+    t = midnight(date);
+  const logs = [0, 1, 2].map((i) => ({
+    id: "log" + i,
+    item: i === 1 ? "beta" : "alpha",
+    title: i === 1 ? "B" : "A",
+    note: "",
+    start: t + i * 3600000,
+    end: t + (i + 1) * 3600000,
+  }));
+  const res = await request.put("/api/board", {
+    headers: {
+      Origin: "http://127.0.0.1:8065",
+      "X-Personal-OS": current.account,
+    },
+    data: { version: current.version, board: { ...empty, logs } },
+  });
+  expect(res.ok()).toBe(true);
+  await p.goto("/#timeline");
+  await button(p, "前一天").click();
+  const segments = p.locator(".day-track button");
+  await expect(segments).toHaveCount(3);
+  const colors = await segments.evaluateAll((els) =>
+    els.map((e) => getComputedStyle(e).backgroundColor),
+  );
+  expect(colors[0]).toBe(colors[2]);
+  expect(colors[0]).not.toBe(colors[1]);
+  await expect(p.getByText("66.7%")).toBeVisible();
+  await expect(p.getByText("33.3%")).toBeVisible();
+  await p.screenshot({ path: "test-results/time.png" });
+});

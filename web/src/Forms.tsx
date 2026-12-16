@@ -472,6 +472,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                         w.logs.push({
                           id: id(),
                           title: target.title,
+                          item: target.id,
                           start: Date.now(),
                           end: null,
                           note: "",

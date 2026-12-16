@@ -73,6 +73,8 @@ pub struct Choice {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Log {
+    #[serde(default)]
+    item: Option<String>,
     id: String,
     title: String,
     note: String,
@@ -347,6 +349,7 @@ mod tests {
         w.groups.clear();
         for id in ["x", "y"] {
             w.logs.push(Log {
+                item: None,
                 id: id.into(),
                 title: "活动".into(),
                 note: "".into(),

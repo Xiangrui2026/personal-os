@@ -1,0 +1,91 @@
+.time-chart {
+  margin: 12px 0 24px;
+}
+.time-chart.mini {
+  margin-bottom: 8px;
+}
+.day-track {
+  position: relative;
+  height: 31px;
+  background: repeating-linear-gradient(
+    90deg,
+    #e9eef6 0,
+    #e9eef6 calc(100% / 24 - 1px),
+    #fff calc(100% / 24 - 1px),
+    white calc(100% / 24)
+  );
+  border-radius: 7px;
+  overflow: hidden;
+}
+.mini .day-track {
+  height: 13px;
+}
+.day-track button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: inset -1px 0 #ffffff88;
+}
+.day-track button:hover {
+  filter: brightness(1.13);
+}
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  margin: 3px 0 15px;
+}
+.ticks small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.shares {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+.share {
+  display: grid;
+  grid-template-columns: 10px minmax(100px, 1fr) 2fr 115px 65px;
+  align-items: center;
+  gap: 10px;
+}
+.share span {
+  overflow-wrap: anywhere;
+}
+.share time,
+.share strong {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.share i {
+  border-radius: 50%;
+  height: 9px;
+  width: 9px;
+}
+.share div {
+  background: #edf1f8;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.share b {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+}
+@media (max-width: 610px) {
+  .share {
+    grid-template-columns: 10px minmax(60px, 1fr) 90px 50px;
+    gap: 6px;
+  }
+  .share div {
+    grid-row: 2;
+    grid-column: 2/-1;
+  }
+  .share time {
+    font-size: 11px;
+  }
+}

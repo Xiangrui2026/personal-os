@@ -1,3 +1,4 @@
+import { TimeChart } from "./TimeChart";
 import { RichView } from "./Markdown";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -232,6 +233,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
   const items = slices(board, date, now);
   return (
     <div className="records">
+      {compact && items.length > 0 && <TimeChart items={items} compact />}
       {items.slice(0, compact ? 3 : items.length).map((l) => (
         <button
           className="record"
@@ -295,6 +297,7 @@ export function Timeline() {
             累计 {duration(items.reduce((n, x) => n + x.to - x.from, 0))}
           </span>
         </div>
+        <TimeChart items={items} />
         <TimelineBody />
       </section>
     </>
