@@ -14,16 +14,17 @@
 
 ## 已确认的证据
 
-- 用户明确要求 Windows Qt、全功能 Obsidian 体验、React Native Android、Web、接入 IAM 的 Rust 服务及个人日程和时间同步。
+- 用户确认三个客户端。Windows Qt 全功能端直接管理本地 Obsidian Vault，Android 使用 React Native，另有网页端。
+- 用户确认 Windows 和 Android 均通过 IAM 登录后访问同一个 Rust Web 服务器，支持个人日程和时间同步。
 - 用户明确要求支持 DeepSeek、OpenAI 和第三方 OpenAI 兼容 API。
 - GitHub 公开仓库 [Xiangrui2026/personal-os](https://github.com/Xiangrui2026/personal-os) 的 main 以 `3a02eb7` 为空白基线。[总体设计](README.md) 中的能力分配、同步策略和 AI 网关均为提案。
 
 ## 未决问题
 
-1. Windows Qt 直接连接 Vault，还是另有独立的 Obsidian 全功能插件？
+1. Windows 未登录或断网时能否使用本地 Vault 功能？网页端如何登录？
 2. 时间同步是否包含跨端接续计时？手机和 Web 是否还要同步收藏与计划正文？
 3. AI 凭据由用户分别配置，还是由服务器集中管理？是否需要本地直连？
 
 ## 下一步
 
-先确认全功能端形态，再沿「电脑排期 → 手机执行 → 电脑复盘」确认数据边界与每端必备能力。继续在 docs 中迭代。
+先确认本地功能的登录要求，再沿「电脑排期 → 手机执行 → 电脑复盘」确认同步范围与每端必备能力。继续在 docs 中迭代。

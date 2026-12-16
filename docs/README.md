@@ -1,36 +1,40 @@
 # Personal OS 总体设计
 
-第一轮讨论稿 · [当前状态与待决问题](STATUS.md)
+架构讨论稿 · [当前状态与待决问题](STATUS.md)
 
 Personal OS 要把「收集材料、决定做什么、安排时间、回看结果」连起来。各端可以只实现其中一部分。第一版架构优先解决一个跨端场景：在电脑上安排工作，在手机上记录实际用时，回到电脑后能看出计划和实际的差别。
 
 ## 一、产品边界
 
-已明确的技术选择包括 Windows 用 Qt，Android 用 React Native，另有 Web 端和接入 IAM 的 Rust 服务端。Obsidian 承载完整体验。下图暂将 Windows Qt 应用视为连接本地 Obsidian Vault 的全功能端。是否还需独立 Obsidian 插件待确认。
+已确认三个客户端。Windows Qt 是全功能端，直接管理本地 Obsidian Vault。Android 使用 React Native，另有浏览器网页端。Windows 和 Android 都通过 IAM 登录，再以登录身份访问同一个 Rust Web 服务器。网页端的登录方式待定。
 
 ```mermaid
 flowchart TB
-    subgraph Desktop["Windows · Qt + Obsidian（暂定）"]
+    subgraph Desktop["Windows · Qt"]
         D["全功能工作台"] --> L["本地资料与索引"]
         L --> V["Vault · Markdown / YAML"]
     end
-    A["Android · React Native"] --> S["Rust 服务 · 用户 API"]
-    W["Web"] --> S
-    D --> S
-    S --> I["IAM · 确认身份"]
-    S --> T["日程与时间记录同步"]
+    D -->|登录| I["IAM"]
+    A["Android · React Native"] -->|登录| I
+    D -->|登录后访问| S["Rust Web 服务器 · 用户 API"]
+    A -->|登录后访问| S
+    W["网页端"] -->|认证方式待定| S
+    S --> U["校验身份与用户权限"]
+    U --> T["日程与时间记录同步"]
     T --> DB[("按用户隔离的同步数据")]
-    S --> G["AI 网关 · 按请求选择服务"]
+    U --> G["AI 网关 · 按请求选择服务"]
     G --> DS["DeepSeek"]
     G --> O["OpenAI"]
     G --> C["第三方 OpenAI 兼容接口"]
 ```
 
-箭头表示调用方向。各端通过同一接口提交和拉取变更。Rust 服务先作为一个应用部署，内部区分身份、同步和 AI 三项职责。共享的是数据含义和接口约定，各端自行实现界面与本地交互。
+Windows 有两条数据路径。Qt 在本机读取和管理 Vault，联网同步则通过 Rust Web 服务器完成。Android 通过服务器获取已同步的数据，无需直接访问电脑文件。未登录或断网时能否使用本地功能、哪些内容离开电脑，均需单独确定。
+
+建议 Rust 服务先作为一个应用部署，内部区分身份校验、同步和 AI 三项职责。服务端依据 IAM 确认请求所属用户，再限定可读写的数据。图中未指定认证协议或凭据校验方式。
 
 ### 建议的首轮能力分配
 
-| 业务 | Windows / Obsidian 全功能端 | Android | Web |
+| 业务 | Windows Qt 全功能端 | Android | Web |
 | --- | --- | --- | --- |
 | 资源与收藏 | 收集、整理、关联原文 | 暂缓 | 暂缓 |
 | 计划 | 制定目标、拆解行动、安排日程 | 查看日程中的行动摘要 | 查看日程中的行动摘要 |
@@ -91,4 +95,4 @@ flowchart LR
 
 ## 五、下一轮讨论
 
-先确定全功能端的形态，这会决定界面由谁承载、谁读取本地文件，以及是否需要插件与桌面应用通信。随后用上面的跨端案例确定同步对象和计时行为，再逐项细化四个模块。暂不固定 Web 框架、服务端数据库或具体 API 字段。
+先确认电脑未登录或断网时，本地 Vault 功能是否可用。随后沿「电脑排期 → 手机执行 → 电脑复盘」确定同步对象和计时行为，再逐项细化四个模块。暂不固定 Web 框架、服务端数据库或具体 API 字段。
