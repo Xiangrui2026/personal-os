@@ -377,3 +377,30 @@ test("daily board previews all inputs, shows the cloud report and separates prom
   await button(p, "每日复盘").click();
   await expect(p.locator(".review-layout h2")).toHaveText("每日复盘");
 });
+test("a personal AccessToken is displayed once, scoped, and revocable", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#settings");
+  const section = p.getByRole("region", { name: "访问令牌" });
+  await section.getByLabel("令牌名称").fill("测试助手");
+  await button(p, "创建访问令牌").click();
+  const input = section.getByLabel(/令牌仅显示一次/);
+  const token = await input.inputValue();
+  expect(token.startsWith("pos_")).toBe(true);
+  const headers = { Authorization: "Bearer " + token };
+  expect((await request.get("/api/board", { headers })).ok()).toBe(true);
+  expect((await request.get("/api/settings", { headers })).status()).toBe(403);
+  await button(p, "已保存，隐藏").click();
+  await p.reload();
+  await expect(section.getByText("测试助手")).toBeVisible();
+  await expect(input).toHaveCount(0);
+  p.once("dialog", (dialog) => dialog.accept());
+  await section
+    .locator(".token-row")
+    .filter({ hasText: "测试助手" })
+    .getByText("撤销")
+    .click();
+  await expect(section.getByText("测试助手")).toHaveCount(0);
+  expect((await request.get("/api/board", { headers })).status()).toBe(401);
+});

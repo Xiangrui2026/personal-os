@@ -4,12 +4,13 @@ mod db;
 mod model;
 mod review;
 mod secrets;
+mod tokens;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{HeaderValue, StatusCode as Status, header},
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use sha2::{Digest, Sha256};
@@ -97,6 +98,8 @@ fn router(s: App) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/login", get(auth::login))
         .route("/callback", get(auth::callback))
+        .route("/api/tokens", get(tokens::list).post(tokens::issue))
+        .route("/api/tokens/{id}", delete(tokens::revoke))
         .route("/api/logout", post(auth::logout))
         .route("/api/board", get(db::load).put(db::save))
         .route("/api/settings", get(ai::settings).put(ai::update))
@@ -164,6 +167,7 @@ mod tests {
             "/api/reviews",
             "/api/settings",
             "/api/daily?date=2026-01-01",
+            "/api/tokens",
         ] {
             let r = app
                 .clone()

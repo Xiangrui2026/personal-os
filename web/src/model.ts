@@ -104,7 +104,7 @@ export const pageNames = {
   ideas: "Idea 速记",
   diary: "日记",
   reviews: "周期复盘",
-  settings: "AI 设置",
+  settings: "AI 与令牌",
 };
 export type Page = keyof typeof pageNames;
 export type Dialog = {

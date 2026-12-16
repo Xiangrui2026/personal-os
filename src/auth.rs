@@ -248,6 +248,10 @@ fn restore(s: &App, id: &str) -> Result<Session, Status> {
 impl FromRequestParts<App> for User {
     type Rejection = Status;
     async fn from_request_parts(p: &mut Parts, s: &App) -> Result<Self, Status> {
+        // An explicit bearer credential must never fall back to a browser cookie.
+        if p.headers.contains_key(header::AUTHORIZATION) {
+            return crate::tokens::authenticate(s, p);
+        }
         if p.method != axum::http::Method::GET
             && (p.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
                 != Some(s.origin.as_str())

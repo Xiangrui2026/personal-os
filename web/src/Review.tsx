@@ -1,3 +1,4 @@
+import { Tokens } from "./Tokens";
 import { useEffect, useState } from "react";
 import {
   Check,
@@ -430,7 +431,10 @@ export function Preferences() {
   }
   return (
     <>
-      <Section title="AI 设置" subtitle="设置只对当前 IAM 账号生效。" />
+      <Section
+        title="AI 设置与访问令牌"
+        subtitle="设置只对当前 IAM 账号生效。"
+      />
       <form
         className="panel wide fields settings"
         onSubmit={(e) => {
@@ -559,6 +563,7 @@ export function Preferences() {
           )}
         </div>
       </form>
+      <Tokens />
     </>
   );
 }

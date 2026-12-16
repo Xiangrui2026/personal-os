@@ -16,6 +16,8 @@ impl Db {
         let c = Connection::open(path)?;
         c.execute_batch("PRAGMA journal_mode=WAL;
  PRAGMA busy_timeout=3000;
+ CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, can_write INTEGER NOT NULL, digest BLOB UNIQUE NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
+ CREATE INDEX IF NOT EXISTS tokens_by_owner ON tokens(owner,expires);
  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS boards (owner TEXT PRIMARY KEY, version INTEGER NOT NULL, board TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS timed (owner TEXT PRIMARY KEY);
