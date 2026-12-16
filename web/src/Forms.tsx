@@ -123,7 +123,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             sample(board, today);
             break;
           case "goal": {
-            const obj = { id: key, title: name, body: doc };
+            const obj = {
+              id: key,
+              title: name,
+              body: doc,
+              ...(goal ? { edited: today } : { created: today }),
+            };
             if (goal)
               Object.assign(
                 board.goals.find((x) => x.id === item)!,
@@ -133,7 +138,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             break;
           }
           case "group": {
-            const obj = { id: key, title: name, goal: val("goal") || null };
+            const obj = {
+              id: key,
+              title: name,
+              goal: val("goal") || null,
+              ...(group ? { edited: today } : { created: today }),
+            };
             if (group)
               Object.assign(
                 board.groups.find((x) => x.id === item)!,
@@ -145,12 +155,18 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           case "task": {
             const gr = selectedGroup || id();
             if (!selectedGroup)
-              board.groups.push({ id: gr, title: val("newGroup"), goal: null });
+              board.groups.push({
+                id: gr,
+                title: val("newGroup"),
+                goal: null,
+                created: today,
+              });
             const obj = {
               id: key,
               title: name,
               group: gr,
               deadline: val("deadline"),
+              ...(task ? { edited: today } : { created: today }),
               repeat: repeat
                 ? {
                     since: val("since"),

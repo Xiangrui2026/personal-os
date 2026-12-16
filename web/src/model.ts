@@ -6,9 +6,10 @@ type Legacy = {
   attrs?: { level?: number };
 };
 export type Rich = string | Legacy;
-export type Goal = { id: string; title: string; body: Rich };
-export type Group = { id: string; title: string; goal: string | null };
-export type Task = {
+type Dated = { created?: string; edited?: string };
+export type Goal = Dated & { id: string; title: string; body: Rich };
+export type Group = Dated & { id: string; title: string; goal: string | null };
+export type Task = Dated & {
   id: string;
   title: string;
   group: string;

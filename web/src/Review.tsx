@@ -351,8 +351,7 @@ export function Reviews() {
             onChange={(v) => edit({ ...notes, [key]: v })}
           />
           <p className="muted">
-            生成时会将本期日记、已完成任务、活动与随笔、打卡和补充材料发给所选
-            AI 服务商。补充后重新生成将更新本期报告。
+            生成时会将本期目标与任务组、任务和日程、象限、打卡与跳过、计时与随笔、Idea、日记和补充材料发给所选 AI 服务商。重新生成会更新本期报告。
           </p>
           <button
             disabled={pending || start > today}
@@ -518,7 +517,7 @@ export function Preferences() {
           <span>
             云端自动复盘
             <small>
-              系统可发送本期日记、完成记录、活动随笔、打卡和补充材料。开启后检查最近结束的周、月、季度和年，有材料时自动生成。
+              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记和补充材料发送给所选服务商。开启后检查最近结束的周、月、季度和年，有材料时自动生成。
             </small>
           </span>
         </label>

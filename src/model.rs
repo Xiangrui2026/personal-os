@@ -1,3 +1,4 @@
+mod material;
 pub mod schedule;
 use chrono::{Datelike, Days, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -28,18 +29,30 @@ pub struct Board {
 #[derive(Serialize, Deserialize)]
 pub struct Goal {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited: Option<NaiveDate>,
     title: String,
     body: Value,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Group {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited: Option<NaiveDate>,
     title: String,
     goal: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Task {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited: Option<NaiveDate>,
     title: String,
     group: String,
     deadline: NaiveDate,
@@ -256,45 +269,6 @@ impl Board {
                 .iter()
                 .all(|e| title(&e.topic) && entries.insert((e.date, &e.topic)))
     }
-
-    pub fn material(&self, p: &Period) -> String {
-        let mut lines = Vec::new();
-        for e in &self.diary {
-            if p.contains(e.date) && !e.body.trim().is_empty() {
-                lines.push(format!("{} 日记 · {}：{}", e.date, e.topic, e.body))
-            }
-        }
-        for t in &self.tasks {
-            if let Some(d) = t.finished
-                && p.contains(d)
-            {
-                lines.push(format!("{d} 完成：{}", t.title))
-            }
-        }
-        for l in &self.logs {
-            if let Some(end) = l.end {
-                let start = l.start.max(midnight(p.start));
-                let end = end.min(midnight(p.end) + 86400000);
-                if end > start {
-                    lines.push(format!(
-                        "活动 {} 分钟：{} {}",
-                        (end - start) / 60000,
-                        l.title,
-                        l.note
-                    ))
-                }
-            }
-        }
-        for t in &self.ticks {
-            if t.status == "done"
-                && p.contains(t.date)
-                && let Some(h) = self.habits.iter().find(|h| h.id == t.habit)
-            {
-                lines.push(format!("{} 打卡：{}", t.date, h.title))
-            }
-        }
-        lines.join("\n")
-    }
 }
 
 fn midnight(day: NaiveDate) -> i64 {
@@ -316,7 +290,9 @@ impl Period {
         if !(2000..=2099).contains(&day.year()) {
             return None;
         }
-        let (start, next) = if kind == "week" {
+        let (start, next) = if kind == "day" {
+            (day, day.succ_opt()?)
+        } else if kind == "week" {
             let first = day - Days::new(day.weekday().num_days_from_monday().into());
             (first, first + Days::new(7))
         } else {
@@ -352,6 +328,7 @@ mod tests {
     #[test]
     fn periods() {
         for (kind, day, a, b) in [
+            ("day", "2024-02-29", "2024-02-29", "2024-02-29"),
             ("week", "2027-01-01", "2026-12-28", "2027-01-03"),
             ("month", "2024-02-29", "2024-02-01", "2024-02-29"),
             ("quarter", "2026-12-31", "2026-10-01", "2026-12-31"),
@@ -366,6 +343,8 @@ mod tests {
         let mut w = Board::default();
         w.groups.push(Group {
             id: "a".into(),
+            created: None,
+            edited: None,
             goal: None,
             title: "自由组".into(),
         });
