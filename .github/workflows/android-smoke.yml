@@ -29,6 +29,10 @@ jobs:
           echo "Testing $tag"
           gh release download "$tag" --pattern 'PersonalOS.apk*' --repo "$GITHUB_REPOSITORY"
           sha256sum -c PersonalOS.apk.sha256
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Start an isolated Android 15 device
         run: |
           set -euo pipefail
