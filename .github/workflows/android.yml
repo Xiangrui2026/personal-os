@@ -1,0 +1,83 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['mobile/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: |
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - run: npm ci
+        working-directory: mobile
+      - name: Assemble self-contained APK
+        working-directory: mobile/android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          bash gradlew :app:assembleRelease --no-daemon --max-workers=3 --stacktrace
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-android
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 1
+  sign:
+    needs: assemble
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-android
+      - name: Sign and verify demo APK
+        env:
+          SIGNER: ${{ secrets.ANDROID_DEMO_SIGNER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/demo.p12"' EXIT
+          export PASSWORD="${SIGNER%%.*}"
+          test -n "$PASSWORD"
+          printf '%s' "${SIGNER#*.}" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/demo.p12"
+          unset SIGNER
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$tools" sign --ks "$RUNNER_TEMP/demo.p12" --ks-type PKCS12 --ks-pass env:PASSWORD --key-pass env:PASSWORD --out PersonalOS.apk app-release-unsigned.apk
+          "$tools" verify --verbose --print-certs PersonalOS.apk
+          "$(dirname "$tools")/aapt" dump badging PersonalOS.apk | grep -E "^(package:|native-code:|launchable-activity:|sdkVersion:)"
+          sha256sum PersonalOS.apk > PersonalOS.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PersonalOS-Android
+          path: |
+            PersonalOS.apk
+            PersonalOS.apk.sha256
+      - name: Publish installable APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-v0.1.${GITHUB_RUN_NUMBER}" PersonalOS.apk PersonalOS.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Personal OS · Android 0.1.${GITHUB_RUN_NUMBER}" \
+            --notes "Android 7.0 及以上。下载 PersonalOS.apk 安装，通过 Maggot IAM 登录。主屏可添加「今日安排」。"

@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="225dp" android:minHeight="145dp" android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/agenda" android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

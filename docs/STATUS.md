@@ -1,6 +1,6 @@
 # Personal OS 当前状态
 
-阶段：已确定[第一版范围](v1.md)，正在开发三端 Demo、部署与 CI/CD。每次阶段结束、交接或压缩上下文前更新本页。
+阶段：[第一版](v1.md) 网页和 Rust 服务已部署，正在验证两个原生客户端。每次阶段结束、交接或压缩上下文前更新本页。
 
 ## 目标
 
@@ -20,13 +20,14 @@
 - Windows 必须通过 IAM 登录才能进入 Qt 工作台，包括使用本地 Vault 功能。
 - 用户确认 Android 保留 React Native，小组件用原生 AppWidget。Windows 需要桌面小组件和可配置的 Idea 总结归档。
 - 默认 DeepSeek，可选 OpenAI 或第三方兼容服务。各用户自带 API Key。云端自动执行周、月、季度、年复盘。
-- [GitHub 仓库](https://github.com/Xiangrui2026/personal-os) 公开，已有 IAM 和 Caddy 基础设施。不得提交生产凭据。
+- [GitHub 仓库](https://github.com/Xiangrui2026/personal-os) 公开，已接入 IAM 与 Caddy。不得提交生产凭据。Android 只在 GitHub Actions 编译签名发布，不在本机安装 Android 工具链。
+- [Web CI/CD](https://github.com/Xiangrui2026/personal-os/actions/runs/49827504438) 已部署 7490b65。HTTPS 首页、健康检查、IAM 表单 200，匿名业务接口 401。
 
 ## 未决问题
 
 - 首版采用在线模式、北京时间和三端 IAM 登录。后续再确认离线需求与时区设置。
-- 用户负责 DNS，部署后核对公网证书与账号登录。
+- 未使用真实用户凭据或付费 AI Key 做端到端测试。
 
 ## 下一步
 
-Rust 服务 7 项测试通过。共享工作台构建通过，6 项浏览器与业务测试覆盖三端通用操作、移动宽度和跨端保存。下一步配置自动发布、部署并验证系统组件。
+Rust 服务 7 项测试及工作台 6 项浏览器与业务测试通过。跟进 Android 云端构建与发布，完成 Qt 客户端和临时 Vault 验证。
