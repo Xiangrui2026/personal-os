@@ -1,0 +1,209 @@
+import { test, expect, type Page } from "@playwright/test";
+import {
+  add,
+  day,
+  rows,
+  rank,
+  slices,
+  span,
+  tick,
+  midnight,
+  type Board,
+} from "../src/model";
+const empty: Board = {
+  goals: [],
+  groups: [],
+  tasks: [],
+  plans: [],
+  habits: [],
+  ticks: [],
+  choices: [],
+  logs: [],
+  ideas: [],
+  diary: [],
+  topics: [],
+};
+const button = (p: Page, name: string) =>
+  p.getByRole("button", { name, exact: true });
+const save = async (p: Page) => {
+  await button(p, "保存").click();
+  await expect(p.getByRole("dialog")).not.toBeVisible();
+};
+test.beforeEach(async ({ page, request }) => {
+  const current = await (await request.get("/api/board")).json();
+  expect(current.demo).toBe(true);
+  const res = await request.put("/api/board", {
+    headers: {
+      Origin: "http://127.0.0.1:8065",
+      "X-Personal-OS": current.account,
+    },
+    data: { version: current.version, board: empty },
+  });
+  expect(res.ok()).toBe(true);
+  page.on("pageerror", (e) => {
+    throw e;
+  });
+});
+test("goals, independent groups, scheduling and manual overrides", async ({
+  page: p,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建目标").click();
+  await p.getByLabel("目标名称").fill("完成课题");
+  await button(p, "加粗").click();
+  await p.locator(".tiptap").pressSequentially("Research");
+  await save(p);
+  await button(p, "完成课题").click();
+  await expect(
+    p
+      .locator("strong")
+      .getByText("Research", { exact: true })
+      .or(p.locator("strong").filter({ hasText: "Research" })),
+  ).toBeVisible();
+  await button(p, "新建任务组").click();
+  await p.getByLabel("任务组名称").fill("实验材料");
+  await save(p);
+  await button(p, "添加任务").click();
+  await p.getByLabel("任务名称").fill("整理样本");
+  await p.getByLabel("截止日期").fill(add(day(), 3));
+  await save(p);
+  await button(p, "编辑任务组 实验材料").click();
+  await p.getByLabel("所属目标").selectOption("");
+  await save(p);
+  await button(p, "独立任务组").click();
+  await expect(p.getByText("0 / 1")).toBeVisible();
+  await button(p, "日历").click();
+  await p.locator(".daylist").getByText("整理样本").click();
+  await p.getByLabel("调整象限").selectOption("2");
+  await save(p);
+  await p.goto("/#daily");
+  await expect(p.locator(".q2").getByText("整理样本")).toBeVisible();
+  await p.getByLabel("完成 整理样本").click();
+  await expect(p.getByLabel("撤销完成 整理样本")).toBeVisible();
+  await p.reload();
+  await p.goto("/#plans");
+  await expect(p.getByText("1 / 1")).toBeVisible();
+});
+test("daily skip, restore and timer across clients", async ({
+  page: p,
+  context,
+}) => {
+  await p.goto("/#habits");
+  await button(p, "新建打卡").click();
+  await p.getByLabel("打卡名称").fill("每日阅读");
+  await save(p);
+  await p.getByLabel("打卡 每日阅读").click();
+  await expect(p.getByText("当日已打卡")).toBeVisible();
+  await button(p, "移出当天 每日阅读").click();
+  await expect(p.getByText("当日已移出，未打卡")).toBeVisible();
+  await p.reload();
+  await button(p, "后一天").click();
+  await expect(p.getByLabel("打卡 每日阅读")).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await button(p, "前一天").click();
+  await button(p, "恢复").click();
+  await button(p, "记录时间").click();
+  await p.getByLabel("活动名称").fill("阅读");
+  await button(p, "开始计时").click();
+  await expect(p.locator(".timer.live")).toBeVisible();
+  const next = await context.newPage();
+  await next.goto("/#timeline");
+  await next.locator(".timer.live").click();
+  await next.getByLabel("随笔").fill("读完第一章");
+  await button(next, "结束并保存").click();
+  await expect(next.getByText("读完第一章")).toBeVisible();
+});
+test("ideas and diary persist across clients", async ({ page: p, context }) => {
+  await p.goto("/#diary");
+  await button(p, "速记").click();
+  await p.locator(".editor .tiptap").fill("一条想法");
+  await save(p);
+  await button(p, "添加主题").click();
+  await p.getByLabel("新主题").fill("读书手记");
+  await button(p, "添加").click();
+  await p.getByLabel("读书手记").fill("试着把节奏放慢");
+  await p.locator("header").getByText("保存日记").click();
+  await expect(button(p, "已保存")).toBeVisible();
+  const next = await context.newPage();
+  await next.goto("/#diary");
+  await expect(next.getByLabel("读书手记")).toHaveValue("试着把节奏放慢");
+  await next.goto("/#ideas");
+  await expect(next.getByText("一条想法")).toBeVisible();
+});
+test("mobile navigation and login design", async ({ page: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto("/");
+  await button(p, "导航菜单").click();
+  await button(p, "日历").click();
+  await expect(p.getByRole("heading", { name: "日历" })).toBeVisible();
+  for (const path of [
+    "plans",
+    "daily",
+    "timeline",
+    "habits",
+    "ideas",
+    "diary",
+    "reviews",
+    "settings",
+  ]) {
+    await p.goto("/#" + path);
+    await p.waitForTimeout(100);
+    expect(
+      await p.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+  }
+  await p.route("**/api/board", (r) => r.fulfill({ status: 401 }));
+  await p.reload();
+  await expect(p.getByText("通过 IAM 登录")).toHaveAttribute("href", "/login");
+  await p.setViewportSize({ width: 1360, height: 830 });
+  await p.screenshot({ path: "test-results/login.png" });
+});
+test("sample and responsive matrix", async ({ page: p }) => {
+  await p.goto("/");
+  await button(p, "载入示例，体验一天的安排").click();
+  await button(p, "载入示例").click();
+  await expect(p.getByText("提交实验数据初稿")).toBeVisible();
+  await p.waitForTimeout(4200);
+  await p.screenshot({ path: "test-results/daily.png", fullPage: true });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.screenshot({ path: "test-results/mobile.png", fullPage: true });
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+test("calendar recurrence and midnight split", () => {
+  const board = structuredClone(empty);
+  const date = "2026-12-31";
+  board.habits.push({
+    id: "h",
+    title: "test",
+    since: date,
+    time: "",
+    until: null,
+  });
+  tick(board, "h", date, "done");
+  tick(board, "h", date, "skip");
+  expect(rows(board, date)).toHaveLength(0);
+  expect(rows(board, add(date, 1))[0].done).toBe(false);
+  expect(span(date, "quarter").end).toBe(date);
+  rank(board, "h", date, 3);
+  rank(board, "h", date, 0);
+  expect(board.choices).toEqual([{ item: "h", q: 0, date }]);
+  const midnightMs = midnight(add(date, 1));
+  board.logs.push({
+    id: "x",
+    title: "t",
+    note: "",
+    start: midnightMs - 1000,
+    end: midnightMs + 2000,
+  });
+  for (const [d, ms] of [
+    [date, 1000],
+    [add(date, 1), 2000],
+  ] as const) {
+    const [slice] = slices(board, d, midnightMs + 3000);
+    expect(slice.to - slice.from).toBe(ms);
+  }
+});

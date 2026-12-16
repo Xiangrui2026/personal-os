@@ -1,0 +1,715 @@
+import { useState, useEffect, useRef, type FormEvent } from "react";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import {
+  X,
+  Bold,
+  Italic,
+  Heading2,
+  List,
+  ListOrdered,
+  Strikethrough,
+  Quote,
+  Square,
+  CalendarPlus,
+  Play,
+  Trash2,
+  Pencil,
+} from "lucide-react";
+import { useOS } from "./ui";
+import {
+  id,
+  plain,
+  rich,
+  quadrant,
+  schedule,
+  rank,
+  rows,
+  sample,
+  tick,
+  day,
+  short,
+  type Rich,
+  type Dialog,
+  type Board,
+} from "./model";
+
+function Editor({
+  initial,
+  change,
+}: {
+  initial: Rich;
+  change: (v: Rich) => void;
+}) {
+  const editor = useEditor({
+    extensions: [StarterKit.configure({ link: false })],
+    content: initial,
+    editorProps: {
+      attributes: { "aria-label": "富文本正文", role: "textbox" },
+    },
+    onUpdate: ({ editor }) => change(editor.getJSON()),
+  });
+  if (!editor) return null;
+  const actions = [
+    ["加粗", Bold, "bold", () => editor.chain().focus().toggleBold().run()],
+    [
+      "斜体",
+      Italic,
+      "italic",
+      () => editor.chain().focus().toggleItalic().run(),
+    ],
+    [
+      "删除线",
+      Strikethrough,
+      "strike",
+      () => editor.chain().focus().toggleStrike().run(),
+    ],
+    [
+      "标题",
+      Heading2,
+      "heading",
+      () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+    ],
+    [
+      "无序列表",
+      List,
+      "bulletList",
+      () => editor.chain().focus().toggleBulletList().run(),
+    ],
+    [
+      "有序列表",
+      ListOrdered,
+      "orderedList",
+      () => editor.chain().focus().toggleOrderedList().run(),
+    ],
+    [
+      "引用",
+      Quote,
+      "blockquote",
+      () => editor.chain().focus().toggleBlockquote().run(),
+    ],
+  ] as const;
+  return (
+    <div className="editor">
+      <div className="tools">
+        {actions.map(([text, Icon, mark, run]) => (
+          <button
+            type="button"
+            className={"icon " + (editor.isActive(mark) ? "active" : "")}
+            onClick={run}
+            title={text}
+            key={mark}
+            aria-label={text}
+          >
+            <Icon />
+          </button>
+        ))}
+      </div>
+      <EditorContent editor={editor} />
+    </div>
+  );
+}
+export function RichView({ value }: { value: Rich }) {
+  const editor = useEditor({
+    extensions: [StarterKit.configure({ link: false })],
+    content: value,
+    editable: false,
+  });
+  useEffect(() => {
+    if (editor) editor.commands.setContent(value, { emitUpdate: false });
+  }, [value, editor]);
+  return <EditorContent editor={editor} />;
+}
+const labels = {
+  goal: "目标",
+  group: "任务组",
+  task: "任务",
+  habit: "每日打卡",
+  activity: "时间记录",
+  idea: "Idea 速记",
+  entry: "日记",
+  schedule: "安排任务",
+  row: "任务详情",
+  remove: "删除",
+  examples: "载入示例",
+};
+export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
+  const { board: b, date: current, today, save, busy, open, notice } = useOS();
+  const date = m.date ?? current;
+  const item = m.id,
+    kind = m.kind;
+  const goal = b.goals.find((x) => x.id === item),
+    group = b.groups.find((x) => x.id === item),
+    task = b.tasks.find((x) => x.id === item),
+    habit = b.habits.find((x) => x.id === item),
+    idea = b.ideas.find((x) => x.id === item);
+  const active = b.logs.find((l) => !l.end);
+  const log = b.logs.find((l) => l.id === item) ?? (item ? undefined : active);
+  const [switching, switchTo] = useState<{
+    title: string;
+    note: string;
+  } | null>(null);
+  const [doc, update] = useState<Rich>(goal?.body ?? idea?.body ?? rich());
+  const [selected, choose] = useState(
+    item ?? b.tasks.find((t) => !t.done)?.id ?? "",
+  );
+  const [planDate, onDate] = useState(date);
+  const [selectedGroup, chooseGroup] = useState(
+    task?.group ?? m.parent ?? b.groups[0]?.id ?? "",
+  );
+  const [error, fail] = useState("");
+  const ref = useRef<HTMLDialogElement>(null);
+  const target = rows(b, date).find((r) => r.id === item);
+  const q = b.choices.find((c) => c.date === date && c.item === item)?.q;
+  const title =
+    kind === "row"
+      ? target?.title
+      : kind === "remove"
+        ? "确认删除"
+        : kind === "idea"
+          ? idea
+            ? "编辑想法"
+            : "Idea 速记"
+          : kind === "activity"
+            ? switching
+              ? "切换活动"
+              : log
+                ? "记录详情"
+                : "正在做什么？"
+            : kind === "schedule" || kind === "examples"
+              ? labels[kind]
+              : (item ? "编辑" : "新建") + labels[kind];
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  const complete = async (fn: (board: Board) => void, msg = "已保存") => {
+    if (await save(fn, msg)) open(null);
+  };
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const val = (name: string) => String(data.get(name) ?? "").trim();
+    const name = val("name"),
+      key = item ?? id(),
+      now = Date.now();
+    if (data.has("name") && !name) return fail("请填写名称");
+    if (kind === "idea" && !plain(doc).trim()) return fail("先写下一点想法吧");
+    if (kind === "task" && !selectedGroup && !val("newGroup"))
+      return fail("请先填写任务组");
+    if (kind === "schedule" && !selected) return fail("请先选择任务");
+    if (kind === "examples" && b.tasks.length) return fail("工作空间已有内容");
+    await complete(
+      (board) => {
+        switch (kind) {
+          case "examples":
+            sample(board, today);
+            break;
+          case "goal": {
+            const obj = { id: key, title: name, body: doc };
+            if (goal)
+              Object.assign(
+                board.goals.find((x) => x.id === item)!,
+                obj,
+              );
+            else board.goals.push(obj);
+            break;
+          }
+          case "group": {
+            const obj = { id: key, title: name, goal: val("goal") || null };
+            if (group)
+              Object.assign(
+                board.groups.find((x) => x.id === item)!,
+                obj,
+              );
+            else board.groups.push(obj);
+            break;
+          }
+          case "task": {
+            const gr = selectedGroup || id();
+            if (!selectedGroup)
+              board.groups.push({ id: gr, title: val("newGroup"), goal: null });
+            const obj = {
+              id: key,
+              title: name,
+              group: gr,
+              deadline: val("deadline"),
+            };
+            if (task)
+              Object.assign(
+                board.tasks.find((x) => x.id === item)!,
+                obj,
+              );
+            else board.tasks.push({ ...obj, done: false, finished: null });
+            if (val("date")) schedule(board, key, val("date"), val("time"));
+            if (m.q !== undefined) rank(board, key, val("date") || date, m.q);
+            break;
+          }
+          case "schedule":
+            schedule(board, selected, planDate, val("time"));
+            break;
+          case "habit": {
+            const obj = { id: key, title: name, time: val("time") };
+            if (habit)
+              Object.assign(
+                board.habits.find((x) => x.id === item)!,
+                obj,
+              );
+            else
+              board.habits.push({ ...obj, since: val("since"), until: null });
+            break;
+          }
+          case "row":
+            if (item) rank(board, item, date, Number(val("q")));
+            break;
+          case "activity": {
+            const note = val("note");
+            if (log && !switching)
+              Object.assign(
+                board.logs.find((x) => x.id === log.id)!,
+                { title: name, note },
+              );
+            else {
+              if (active)
+                Object.assign(
+                  board.logs.find((l) => l.id === active.id)!,
+                  switching,
+                  { end: now },
+                );
+              board.logs.push({
+                id: id(),
+                title: name,
+                note,
+                start: now,
+                end: null,
+              });
+            }
+            break;
+          }
+          case "idea":
+            if (idea) board.ideas.find((x) => x.id === item)!.body = doc;
+            else board.ideas.unshift({ id: key, body: doc, created: now });
+            break;
+          case "remove": {
+            if (task) {
+              board.tasks = board.tasks.filter((t) => t.id !== item);
+              board.plans = board.plans.filter((p) => p.task !== item);
+              board.choices = board.choices.filter((c) => c.item !== item);
+            }
+            if (goal) {
+              board.goals = board.goals.filter((g) => g.id !== item);
+              board.groups.forEach((g) => {
+                if (g.goal === item) g.goal = null;
+              });
+            }
+            if (group && !board.tasks.some((t) => t.group === item))
+              board.groups = board.groups.filter((g) => g.id !== item);
+            if (idea) board.ideas = board.ideas.filter((x) => x.id !== item);
+            if (log && item)
+              board.logs = board.logs.filter((l) => l.id !== item);
+            break;
+          }
+        }
+      },
+      kind === "remove"
+        ? "已删除"
+        : kind === "activity" && (!log || switching)
+          ? "已开始计时"
+          : "已保存",
+    );
+  }
+  const nameField = (label: string, value?: string, placeholder?: string) => (
+    <label>
+      {label}
+      <input
+        name="name"
+        autoFocus
+        required
+        maxLength={160}
+        defaultValue={value}
+        placeholder={placeholder}
+      />
+    </label>
+  );
+  const timeField = (value?: string) => (
+    <label>
+      时间（可选）
+      <input name="time" type="time" defaultValue={value} />
+    </label>
+  );
+  const dField = (label: string, name: string, d: string, required = true) => (
+    <label>
+      {label}
+      <input type="date" name={name} required={required} defaultValue={d} />
+    </label>
+  );
+  const removable =
+    item &&
+    (kind === "goal" ||
+      kind === "task" ||
+      kind === "idea" ||
+      (kind === "group" && !b.tasks.some((t) => t.group === item)) ||
+      kind === "activity");
+  const agenda = b.plans.find(
+    (p) => p.task === selected && p.date === planDate,
+  );
+  return (
+    <dialog ref={ref} onCancel={() => open(null)} aria-label={title}>
+      <form onSubmit={submit} onChange={() => fail("")}>
+        <div className="dialog-head">
+          <h2>{title}</h2>
+          <button
+            type="button"
+            className="icon"
+            onClick={() => open(null)}
+            aria-label="关闭"
+          >
+            <X />
+          </button>
+        </div>
+        <div className="fields">
+          {kind === "examples" && (
+            <p>
+              将一组示例目标、任务、打卡和时间记录保存到当前账号，便于体验。示例任务已手动分配象限。
+            </p>
+          )}
+          {kind === "goal" && (
+            <>
+              {nameField("目标名称", goal?.title, "想完成什么？")}
+              <span>描述、想法与做法</span>
+              <Editor initial={doc} change={update} />
+            </>
+          )}
+          {kind === "group" && (
+            <>
+              {nameField("任务组名称", group?.title)}
+              <label>
+                所属目标
+                <select
+                  name="goal"
+                  defaultValue={group?.goal ?? m.parent ?? ""}
+                >
+                  <option value="">独立任务组</option>
+                  {b.goals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          {kind === "task" && (
+            <>
+              {nameField("任务名称", task?.title, "写下具体的下一步")}
+              <label>
+                所属任务组
+                <select
+                  name="group"
+                  value={selectedGroup}
+                  onChange={(e) => chooseGroup(e.target.value)}
+                >
+                  {b.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                  <option value="">＋ 新建独立任务组</option>
+                </select>
+              </label>
+              {!selectedGroup && (
+                <label>
+                  任务组名称
+                  <input
+                    required
+                    name="newGroup"
+                    defaultValue="日常事务"
+                    maxLength={100}
+                  />
+                </label>
+              )}
+              {dField("截止日期", "deadline", task?.deadline ?? date)}
+              {!task && (
+                <div className="split">
+                  {dField("安排日期", "date", date, false)}
+                  {timeField()}
+                </div>
+              )}
+              {task && (
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={() => open({ kind: "schedule", id: item, date })}
+                >
+                  <CalendarPlus />
+                  安排到日历
+                </button>
+              )}
+            </>
+          )}
+          {kind === "schedule" && (
+            <>
+              <label>
+                选择任务
+                <select
+                  required
+                  value={selected}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  <option value="">请选择</option>
+                  {b.tasks
+                    .filter((t) => !t.done || t.id === selected)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="split">
+                <label>
+                  安排日期
+                  <input
+                    required
+                    type="date"
+                    value={planDate}
+                    onChange={(e) => onDate(e.target.value)}
+                  />
+                </label>
+                <div key={planDate + selected}>{timeField(agenda?.time)}</div>
+              </div>
+              {agenda && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() =>
+                    complete((w) => {
+                      w.plans = w.plans.filter(
+                        (p) => p.task !== selected || p.date !== planDate,
+                      );
+                    }, "已移出当天日程")
+                  }
+                >
+                  移出 {short(planDate)} 日程
+                </button>
+              )}
+              <button
+                type="button"
+                className="soft"
+                onClick={() => open({ kind: "task", date: planDate || date })}
+              >
+                新建任务并安排
+              </button>
+            </>
+          )}
+          {kind === "habit" && (
+            <>
+              {nameField("打卡名称", habit?.title, "例如，阅读 20 分钟")}
+              <div className="split">
+                {!habit && dField("开始日期", "since", date)}
+                {timeField(habit?.time)}
+              </div>
+              <small>每天自动加入日程。可以单独移出某一天。</small>
+            </>
+          )}
+          {kind === "row" && target && (
+            <>
+              <p>
+                {target.caption}
+                {target.deadline ? " · " + short(target.deadline) + "截止" : ""}
+              </p>
+              <label>
+                调整象限
+                <select name="q" defaultValue={q ?? -1}>
+                  <option value={-1}>自动分类</option>
+                  {quadrant.map((v, i) => (
+                    <option value={i} key={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() =>
+                    open({
+                      kind: target.daily ? "habit" : "task",
+                      id: item,
+                      date,
+                    })
+                  }
+                >
+                  <Pencil />
+                  编辑
+                </button>
+                {!target.daily && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => open({ kind: "schedule", id: item, date })}
+                  >
+                    <CalendarPlus />
+                    安排日程
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    if (active) {
+                      notice("请先结束正在进行的记录");
+                      return;
+                    }
+                    complete(
+                      (w) =>
+                        w.logs.push({
+                          id: id(),
+                          title: target.title,
+                          start: Date.now(),
+                          end: null,
+                          note: "",
+                        }),
+                      "已开始计时",
+                    );
+                  }}
+                >
+                  <Play />
+                  开始计时
+                </button>
+              </div>
+              {target.daily && (
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() =>
+                    complete(
+                      (w) => tick(w, item!, date, "skip"),
+                      "已移出当天日程",
+                    )
+                  }
+                >
+                  移出当天日程，不打卡
+                </button>
+              )}
+            </>
+          )}
+          {kind === "activity" && (
+            <div className="fields" key={String(switching)}>
+              {nameField(
+                "活动名称",
+                switching ? "" : log?.title,
+                "例如，整理阅读笔记",
+              )}
+              <label>
+                随笔
+                <textarea
+                  rows={4}
+                  defaultValue={switching ? "" : log?.note}
+                  name="note"
+                  placeholder="记下进展、灵感或遇到的问题…"
+                />
+              </label>
+              {log && !log.end && !switching && (
+                <div className="actions">
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={(e) => {
+                      const data = new FormData(e.currentTarget.form!);
+                      switchTo({
+                        title:
+                          String(data.get("name") || log.title).trim() ||
+                          log.title,
+                        note: String(data.get("note") || ""),
+                      });
+                    }}
+                  >
+                    切换活动
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={(e) => {
+                      const form = new FormData(e.currentTarget.form!);
+                      complete((w) => {
+                        const l = w.logs.find((x) => x.id === log.id)!;
+                        l.end = Date.now();
+                        l.note = String(form.get("note") ?? "");
+                        l.title =
+                          String(form.get("name") ?? "").trim() || l.title;
+                      }, "计时已结束");
+                    }}
+                  >
+                    <Square />
+                    结束并保存
+                  </button>
+                </div>
+              )}
+              {switching && (
+                <small>开始新活动时，会同时结束「{active?.title}」。</small>
+              )}
+            </div>
+          )}
+          {kind === "idea" && (
+            <>
+              <small>
+                {short(idea ? day(idea.created) : today)} · 写下此刻的想法
+              </small>
+              <Editor initial={doc} change={update} />
+            </>
+          )}
+          {kind === "remove" && (
+            <p>
+              确定删除「
+              {goal?.title ??
+                group?.title ??
+                task?.title ??
+                (idea ? "这条想法" : log?.title)}
+              」？
+              {goal
+                ? "其任务组将独立保留。"
+                : task
+                  ? "相关排期也会被移除。"
+                  : ""}
+              此操作无法撤销。
+            </p>
+          )}
+          {error && <p className="error">{error}</p>}
+          {toast && <small role="status">{toast}</small>}
+        </div>
+        <footer>
+          {removable && (
+            <button
+              className="icon error"
+              type="button"
+              aria-label="删除"
+              onClick={() => open({ kind: "remove", id: item })}
+            >
+              <Trash2 />
+            </button>
+          )}
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={() => open(null)}>
+            取消
+          </button>
+          <button
+            disabled={busy}
+            type="submit"
+            className={kind === "remove" ? "danger" : "primary"}
+          >
+            {kind === "activity" && (!log || switching)
+              ? "开始计时"
+              : kind === "remove"
+                ? "确认删除"
+                : kind === "examples"
+                  ? "载入示例"
+                  : "保存"}
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  );
+}

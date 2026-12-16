@@ -1,0 +1,348 @@
+import type { JSONContent } from "@tiptap/react";
+export type Rich = JSONContent;
+export type Goal = { id: string; title: string; body: Rich };
+export type Group = { id: string; title: string; goal: string | null };
+export type Task = {
+  id: string;
+  title: string;
+  group: string;
+  deadline: string;
+  done: boolean;
+  finished: string | null;
+};
+export type Plan = { task: string; date: string; time: string };
+export type Habit = {
+  id: string;
+  title: string;
+  since: string;
+  until: string | null;
+  time: string;
+};
+export type Log = {
+  id: string;
+  title: string;
+  note: string;
+  start: number;
+  end: number | null;
+};
+export type Idea = { id: string; body: Rich; created: number };
+export type Entry = { date: string; topic: string; body: string };
+export type Board = {
+  goals: Goal[];
+  groups: Group[];
+  tasks: Task[];
+  plans: Plan[];
+  habits: Habit[];
+  ticks: { habit: string; date: string; status: "skip" | "done" }[];
+  choices: { item: string; date: string; q: number }[];
+  logs: Log[];
+  ideas: Idea[];
+  diary: Entry[];
+  topics: string[];
+};
+export type Snapshot = {
+  account: string;
+  name: string;
+  board: Board;
+  version: number;
+  demo: boolean;
+};
+export type Config = {
+  provider: "deepseek" | "openai" | "custom";
+  model: string;
+  base: string;
+  autoSort: boolean;
+  autoReview: boolean;
+};
+export type Settings = { configured: boolean; config: Config };
+export type Report = {
+  key: string;
+  body: string;
+  extra: string;
+  created: number;
+};
+export type Row = {
+  id: string;
+  title: string;
+  done: boolean;
+  daily: boolean;
+  time: string;
+  deadline: string | null;
+  caption: string;
+  scheduled: boolean;
+};
+export const pageNames = {
+  daily: "每日看板",
+  plans: "目标与任务",
+  calendar: "日历",
+  timeline: "时间线",
+  habits: "每日打卡",
+  ideas: "Idea 速记",
+  diary: "日记",
+  reviews: "周期复盘",
+  settings: "AI 设置",
+};
+export type Page = keyof typeof pageNames;
+export type Dialog = {
+  kind:
+    | "goal"
+    | "task"
+    | "group"
+    | "schedule"
+    | "habit"
+    | "activity"
+    | "idea"
+    | "row"
+    | "entry"
+    | "remove"
+    | "examples";
+  id?: string;
+  q?: number;
+  date?: string;
+  parent?: string;
+};
+export const id = () => crypto.randomUUID();
+export const day = (ms = Date.now()) =>
+  new Date(ms + 28800000).toISOString().slice(0, 10);
+export const midnight = (date: string) => Date.parse(date + "T00:00:00+08:00");
+export const add = (date: string, n: number) =>
+  day(midnight(date) + n * 86400000);
+export const month = (date: string, n: number) => {
+  let d = new Date(date.slice(0, 7) + "-01");
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+};
+export const weekday = (date: string) =>
+  "日一二三四五六"[new Date(date).getUTCDay()];
+export const weekStart = (date: string) =>
+  add(date, -((new Date(date).getUTCDay() + 6) % 7));
+export const short = (date: string) =>
+  Number(date.slice(5, 7)) + "月" + Number(date.slice(8)) + "日";
+export const clock = (n: number) =>
+  new Date(n + 28800000).toISOString().slice(11, 16);
+export const duration = (ms: number) => {
+  const n = Math.floor(Math.max(0, ms) / 60000);
+  return n >= 60
+    ? Math.floor(n / 60) + " 小时 " + (n % 60) + " 分钟"
+    : n === 0 && ms > 0
+      ? "不足 1 分钟"
+      : n + " 分钟";
+};
+export const elapsed = (n: number) =>
+  [
+    Math.floor(n / 3600000),
+    Math.floor(n / 60000) % 60,
+    Math.floor(n / 1000) % 60,
+  ]
+    .map((x) => String(Math.max(0, x)).padStart(2, "0"))
+    .join(":");
+export const rich = (text = ""): Rich => ({
+  type: "doc",
+  content: [
+    { type: "paragraph", content: text ? [{ type: "text", text }] : [] },
+  ],
+});
+export function plain(doc: Rich): string {
+  return (
+    doc.text ??
+    doc.content?.map(plain).join(doc.type === "paragraph" ? "" : "\n") ??
+    ""
+  );
+}
+export const quadrant = [
+  "重要且紧急",
+  "重要不紧急",
+  "紧急不重要",
+  "不重要不紧急",
+];
+export const periods = {
+  week: "周",
+  month: "月",
+  quarter: "季度",
+  year: "年度",
+};
+export type Period = keyof typeof periods;
+export function span(date: string, kind: Period) {
+  const width = { week: 0, month: 1, quarter: 3, year: 12 }[kind];
+  const start =
+    width === 0
+      ? weekStart(date)
+      : month(date, -((Number(date.slice(5, 7)) - 1) % width));
+  return {
+    start,
+    end: width === 0 ? add(start, 6) : add(month(start, width), -1),
+    key: kind + ":" + start,
+  };
+}
+export function habitRows(b: Board, date: string, showSkipped = false): Row[] {
+  const states = new Map(
+    b.ticks.filter((t) => t.date === date).map((t) => [t.habit, t.status]),
+  );
+  return b.habits
+    .filter(
+      (h) =>
+        h.since <= date &&
+        (!h.until || h.until > date) &&
+        (showSkipped || states.get(h.id) !== "skip"),
+    )
+    .map((h) => ({
+      id: h.id,
+      title: h.title,
+      time: h.time,
+      daily: true,
+      done: states.get(h.id) === "done",
+      deadline: null,
+      caption: "每日打卡",
+      scheduled: true,
+    }));
+}
+export function rows(
+  b: Board,
+  date: string,
+  calendar = false,
+  today = day(),
+): Row[] {
+  const plan = new Map(
+    b.plans.filter((p) => p.date === date).map((p) => [p.task, p.time]),
+  );
+  const groups = new Map(b.groups.map((g) => [g.id, g.title]));
+  const items = b.tasks
+    .filter(
+      (t) =>
+        plan.has(t.id) ||
+        (!calendar &&
+          (t.finished === date ||
+            (!t.done &&
+              (t.deadline === date || (date === today && t.deadline < date))))),
+    )
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      time: plan.get(t.id) ?? "",
+      daily: false,
+      done: t.done,
+      deadline: t.deadline,
+      caption: groups.get(t.group) ?? "",
+      scheduled: plan.has(t.id),
+    }));
+  return [...items, ...habitRows(b, date)].sort(
+    (a, b) =>
+      Number(a.done) - Number(b.done) ||
+      (a.time || "99").localeCompare(b.time || "99"),
+  );
+}
+export function tick(
+  b: Board,
+  item: string,
+  date: string,
+  status: "skip" | "done" | null,
+) {
+  b.ticks = b.ticks.filter((t) => t.habit !== item || t.date !== date);
+  if (status) b.ticks.push({ habit: item, date, status });
+}
+export function toggle(b: Board, item: string, date: string) {
+  const t = b.tasks.find((t) => t.id === item);
+  if (t) {
+    t.done = !t.done;
+    t.finished = t.done ? day() : null;
+  } else
+    tick(
+      b,
+      item,
+      date,
+      b.ticks.some(
+        (v) => v.habit === item && v.date === date && v.status === "done",
+      )
+        ? null
+        : "done",
+    );
+}
+export function schedule(b: Board, task: string, date: string, time: string) {
+  b.plans = b.plans.filter((p) => p.task !== task || p.date !== date);
+  b.plans.push({ task, date, time });
+}
+export function rank(b: Board, item: string, date: string, q: number) {
+  b.choices = b.choices.filter((c) => c.item !== item || c.date !== date);
+  if (q >= 0) b.choices.push({ item, date, q });
+}
+export function slices(b: Board, date: string, now: number) {
+  const min = midnight(date),
+    max = min + 86400000;
+  return b.logs
+    .filter((l) => l.start < max && (l.end ?? now) > min && l.start <= now)
+    .map((l) => ({
+      ...l,
+      from: Math.max(min, l.start),
+      to: Math.min(max, l.end ?? now),
+      live: !l.end && now < max,
+    }))
+    .sort((a, b) => b.from - a.from);
+}
+export function sample(b: Board, date: string) {
+  const g = id(),
+    h = id(),
+    k = id(),
+    goal = id();
+  b.goals.push({
+    id: goal,
+    title: "完成年度研究报告",
+    body: rich("把实验过程写清楚，复核每一个图表。"),
+  });
+  b.groups.push(
+    { id: g, goal, title: "论文写作" },
+    { id: h, goal: null, title: "个人事务" },
+    { id: k, goal: null, title: "阅读计划" },
+  );
+  const items: [string, string, number, string, number, boolean][] = [
+    ["提交实验数据初稿", g, 0, "09:30", 0, false],
+    ["核对图表与参考文献", g, 0, "11:00", 0, false],
+    ["梳理下一章写作框架", g, 5, "14:00", 1, false],
+    ["阅读《万物简史》", k, 4, "21:00", 1, false],
+    ["确认周末出行时间", h, 0, "15:30", 2, false],
+    ["取快递", h, 0, "17:00", 2, true],
+    ["整理相册里的截图", h, 6, "", 3, false],
+    ["制作实验图表", g, 0, "08:00", 0, true],
+  ];
+  items.forEach(([title, group, plus, time, q, done]) => {
+    const task = id();
+    b.tasks.push({
+      id: task,
+      title,
+      group,
+      deadline: add(date, plus),
+      done,
+      finished: done ? date : null,
+    });
+    schedule(b, task, date, time);
+    rank(b, task, date, q);
+  });
+  ["晨间拉伸", "背 20 个单词", "睡前回顾"].forEach((title, i) => {
+    const key = id();
+    b.habits.push({
+      id: key,
+      title,
+      since: date,
+      until: null,
+      time: ["07:30", "12:30", "22:00"][i],
+    });
+    if (!i) tick(b, key, date, "done");
+    rank(b, key, date, [3, 2, 1][i]);
+  });
+  const n = Date.now();
+  b.logs.push(
+    {
+      id: id(),
+      title: "整理实验笔记",
+      start: n - 6750000,
+      end: n - 4050000,
+      note: "补充了第二组数据。",
+    },
+    {
+      id: id(),
+      title: "阅读与摘录",
+      start: n - 3600000,
+      end: n - 600000,
+      note: "",
+    },
+  );
+}

@@ -1,0 +1,456 @@
+import { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  PanelsTopLeft,
+  ArrowUpRight,
+  LayoutGrid,
+  CalendarDays,
+  Timer,
+  BookOpen,
+  Lightbulb,
+  ChartNoAxesCombined,
+  Target,
+  CalendarCheck,
+  CloudCheck,
+  CloudOff,
+  LogOut,
+  Menu,
+  X,
+  Settings2,
+  Sparkles,
+  ArrowRight,
+  Play,
+} from "lucide-react";
+import { api, ApiError } from "./api";
+import {
+  day,
+  elapsed,
+  pageNames,
+  rows,
+  type Page,
+  type Settings,
+  type Snapshot,
+  type Dialog,
+  type Board,
+} from "./model";
+import { Workspace, useNow, useOS } from "./ui";
+import { Daily, Habits, Timeline } from "./Daily";
+import { Plans, Calendar } from "./Plans";
+import { Ideas, Diary, Reviews, Preferences } from "./Review";
+import { Forms } from "./Forms";
+import "./style.css";
+
+const pages = {
+  daily: Daily,
+  plans: Plans,
+  calendar: Calendar,
+  timeline: Timeline,
+  habits: Habits,
+  ideas: Ideas,
+  diary: Diary,
+  reviews: Reviews,
+  settings: Preferences,
+};
+const icons = {
+  daily: LayoutGrid,
+  plans: Target,
+  calendar: CalendarDays,
+  timeline: Timer,
+  habits: CalendarCheck,
+  ideas: Lightbulb,
+  diary: BookOpen,
+  reviews: ChartNoAxesCombined,
+  settings: Settings2,
+};
+const navigation: [string, Page[]][] = [
+  ["工作空间", ["daily", "plans", "calendar"]],
+  ["执行", ["timeline", "habits"]],
+  ["回顾", ["ideas", "diary", "reviews"]],
+];
+function hash(): Page {
+  const p = location.hash.slice(1);
+  return Object.hasOwn(pages, p) ? (p as Page) : "daily";
+}
+function Brand() {
+  return (
+    <span className="brand">
+      <img src="/logo.svg" width={32} height={32} alt="" />
+      Personal OS
+    </span>
+  );
+}
+function Login({ reason }: { reason: string }) {
+  return (
+    <div className="login">
+      <section className="poster">
+        <Brand />
+        <div>
+          <div className="overline">PERSONAL WORKSPACE</div>
+          <h1>
+            把时间留给
+            <br />
+            重要的事。
+          </h1>
+        </div>
+        <div className="caption">
+          计划 &nbsp; / &nbsp; 执行 &nbsp; / &nbsp; 复盘
+        </div>
+      </section>
+      <section className="login-form">
+        <div>
+          <Brand />
+          <h2>登录工作空间</h2>
+          <p>使用你的 Maggot IAM 账号，在不同设备上继续今天的计划。</p>
+          {reason && <p className="error">{reason}</p>}
+          <a className="btn primary" href="/login">
+            通过 IAM 登录 <ArrowRight />
+          </a>
+          <small>登录后可访问你的任务、时间记录与日记。</small>
+        </div>
+      </section>
+    </div>
+  );
+}
+function TimerButton() {
+  const { board, open } = useOS(),
+    now = useNow();
+  const active = board.logs.find((l) => !l.end);
+  return (
+    <button
+      className={"primary timer" + (active ? " live" : "")}
+      onClick={() => open({ kind: "activity" })}
+      title={active?.title ?? "记录当前活动"}
+    >
+      {active ? (
+        <>
+          <i />
+          {elapsed(now - active.start)}
+        </>
+      ) : (
+        <>
+          <Play size={15} />
+          记录时间
+        </>
+      )}
+    </button>
+  );
+}
+function Sidebar({ close, logout }: { close: () => void; logout: () => void }) {
+  const { page, name, go, board, today } = useOS();
+  const count = rows(board, today).filter((r) => !r.done).length;
+  const link = (p: Page) => {
+    const Icon = icons[p];
+    return (
+      <button
+        className={p === page ? "active" : ""}
+        key={p}
+        onClick={() => {
+          go(p);
+          close();
+        }}
+      >
+        <Icon />
+        {pageNames[p]}
+        {p === "daily" && count > 0 && <em>{count}</em>}
+      </button>
+    );
+  };
+  return (
+    <aside className="sidebar">
+      <div className="brandline">
+        <Brand />
+        <button className="mobile icon" onClick={close} aria-label="关闭菜单">
+          <X />
+        </button>
+      </div>
+      <nav>
+        {navigation.map(([group, links]) => (
+          <section key={group}>
+            <small>{group}</small>
+            {links.map(link)}
+          </section>
+        ))}
+      </nav>
+      <div className="side-bottom">
+        {link("settings")}
+        <div className="account">
+          <span className="avatar">{Array.from(name)[0]?.toUpperCase()}</span>
+          <strong>{name}</strong>
+          <button
+            className="icon"
+            aria-label="退出登录"
+            title="退出登录"
+            onClick={logout}
+          >
+            <LogOut />
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function App() {
+  const [state, set] = useState<Snapshot>(),
+    [settings, setSettings] = useState<Settings>();
+  const [error, fail] = useState<string | null>(null),
+    [online, status] = useState(true),
+    [busy, working] = useState(false);
+  const [page, select] = useState(hash),
+    [menu, show] = useState(false),
+    [modal, open] = useState<Dialog | null>(null),
+    [toast, say] = useState("");
+  const [today, changeDay] = useState(day),
+    [date, setDate] = useState(day);
+  const timeout = useRef(0),
+    saving = useRef(false),
+    version = useRef<number | undefined>(undefined);
+  function notice(text: string) {
+    say(text);
+    clearTimeout(timeout.current);
+    timeout.current = window.setTimeout(() => say(""), 4000);
+  }
+  function go(p: Page) {
+    location.hash = p;
+  }
+  function drop(reason: string) {
+    set(undefined);
+    open(null);
+    fail(reason);
+    windowData(null);
+  }
+  function handle(e: unknown) {
+    if (e instanceof ApiError && e.status === 401) {
+      drop("登录已过期，请重新登录");
+      return;
+    }
+    notice((e as Error).message);
+  }
+  function update(data: Snapshot) {
+    version.current = data.version;
+    set(data);
+  }
+  useEffect(() => {
+    const onHash = () => {
+      select(hash());
+      open(null);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash);
+    Promise.all([api<Snapshot>("board"), api<Settings>("settings")])
+      .then(([snap, cfg]) => {
+        update(snap);
+        setSettings(cfg);
+      })
+      .catch((e) =>
+        drop(
+          e.status === 401
+            ? location.search.includes("failed")
+              ? "未能完成认证，请重试。"
+              : ""
+            : e.message,
+        ),
+      );
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (!state) return;
+    let valid = true;
+    const check = async () => {
+      const d = day();
+      if (d !== today) {
+        if (date === today) setDate(d);
+        changeDay(d);
+      }
+      if (saving.current) return;
+      try {
+        const current = version.current;
+        const snap = await api<Snapshot>("board?since=" + current);
+        if (!valid || saving.current || current !== version.current) return;
+        if (snap.account !== state.account) {
+          location.reload();
+          return;
+        }
+        if (snap.board && !modal) update(snap);
+        status(true);
+      } catch (e) {
+        if (valid) {
+          status(false);
+          if (e instanceof ApiError && e.status === 401) handle(e);
+        }
+      }
+    };
+    const timer = setInterval(check, 12000);
+    window.addEventListener("focus", check);
+    return () => {
+      valid = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [state, today, date, modal]);
+  useEffect(() => {
+    document.title = pageNames[page] + " · Personal OS";
+    show(false);
+  }, [page]);
+  useEffect(() => {
+    if (!state) return;
+    windowData({
+      account: state.account,
+      date: today,
+      items: rows(state.board, today, true).map((r) => ({
+        title: r.title,
+        time: r.time,
+        done: r.done,
+      })),
+      ideas: state.board.ideas.map((i) => ({ id: i.id, created: i.created })),
+    });
+  }, [state, today]);
+  async function save(action: (b: Board) => void, message?: string) {
+    if (!state || saving.current) return false;
+    const board = structuredClone(state.board);
+    working(true);
+    saving.current = true;
+    try {
+      action(board);
+      const result = await api<{ version: number }>(
+        "board",
+        { board, version: state.version },
+        "PUT",
+      );
+      update({ ...state, board, version: result.version });
+      status(true);
+      if (message) notice(message);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        try {
+          update(await api<Snapshot>("board"));
+        } catch {
+          /* keep unsaved form */
+        }
+      }
+      handle(e);
+      return false;
+    } finally {
+      working(false);
+      saving.current = false;
+    }
+  }
+  if (error !== null) return <Login reason={error} />;
+  if (!state || !settings)
+    return (
+      <div className="loading">
+        <Brand />
+        <span>正在同步工作空间…</span>
+      </div>
+    );
+  const Current = pages[page];
+  return (
+    <Workspace.Provider
+      value={{
+        ...state,
+        settings,
+        setSettings,
+        page,
+        go,
+        date,
+        setDate,
+        today,
+        open,
+        notice,
+        save,
+        busy,
+      }}
+    >
+      <div className={"shell" + (menu ? " menu-open" : "")}>
+        {menu && (
+          <button
+            className="shade"
+            aria-label="收起菜单"
+            onClick={() => show(false)}
+          />
+        )}
+        <Sidebar
+          close={() => show(false)}
+          logout={async () => {
+            try {
+              await api("logout", {});
+              drop("");
+            } catch (e) {
+              handle(e);
+            }
+          }}
+        />
+        <main>
+          <div className="bar">
+            <button
+              className="mobile icon"
+              onClick={() => show(true)}
+              aria-label="导航菜单"
+            >
+              <Menu />
+            </button>
+            <div className="breadcrumb">
+              <PanelsTopLeft />
+              {navigation.find(([, items]) => items.includes(page))?.[0] ??
+                "偏好设置"}
+              <span>/</span>
+              <strong>{pageNames[page]}</strong>
+            </div>
+            <div className={"sync" + (online ? "" : " error")}>
+              {online ? <CloudCheck /> : <CloudOff />}
+              <span>{online ? (busy ? "保存中" : "已同步") : "离线"}</span>
+            </div>
+            <button className="btn" onClick={() => open({ kind: "idea" })}>
+              <Lightbulb />
+              速记
+            </button>
+            <TimerButton />
+          </div>
+          <div className="content">
+            <div hidden={page !== "diary"}>
+              <Diary />
+            </div>
+            {page !== "diary" && <Current />}
+          </div>
+          {Object.values(state.board).every((list) => !list.length) &&
+            page === "daily" && (
+              <button
+                className="examples"
+                onClick={() => open({ kind: "examples" })}
+              >
+                <Sparkles />
+                载入示例，体验一天的安排
+                <ArrowUpRight />
+              </button>
+            )}
+        </main>
+      </div>
+      {modal && (
+        <Forms key={JSON.stringify(modal)} modal={modal} toast={toast} />
+      )}
+      {toast && !modal && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </Workspace.Provider>
+  );
+}
+// Native widgets receive a narrow projection, never the API key or diary body.
+declare global {
+  interface Window {
+    osSnapshot?: unknown;
+    ReactNativeWebView?: { postMessage: (s: string) => void };
+  }
+}
+function windowData(data: unknown) {
+  window.osSnapshot = data;
+  if (window.ReactNativeWebView) {
+    const v = data as { date: string; items: unknown[] } | null;
+    window.ReactNativeWebView.postMessage(
+      JSON.stringify(v ? { date: v.date, items: v.items.slice(0, 12) } : null),
+    );
+  }
+}
+createRoot(document.getElementById("root")!).render(<App />);

@@ -1,0 +1,479 @@
+import { useEffect, useState } from "react";
+import {
+  Check,
+  KeyRound,
+  Lightbulb,
+  NotebookPen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { api } from "./api";
+import {
+  clock,
+  day,
+  periods,
+  span,
+  short,
+  weekday,
+  type Report,
+  type Settings,
+  type Config,
+  type Period,
+} from "./model";
+import { DateNav, Section, Empty, useOS } from "./ui";
+import { RichView } from "./Forms";
+
+export function Ideas() {
+  const { board, open } = useOS();
+  return (
+    <>
+      <Section
+        title="Idea 速记"
+        subtitle="想法同步到各端。可在 Windows 应用中配置自动总结与归档。"
+      >
+        <button className="primary" onClick={() => open({ kind: "idea" })}>
+          <Plus />
+          记下想法
+        </button>
+      </Section>
+      <div className="groups">
+        {board.ideas.map((i) => (
+          <article className="panel note" key={i.id}>
+            <div className="row">
+              <small>
+                <Lightbulb />
+                {day(i.created)} · {clock(i.created)}
+              </small>
+              <button
+                className="icon"
+                aria-label="编辑想法"
+                onClick={() => open({ kind: "idea", id: i.id })}
+              >
+                <Pencil />
+              </button>
+            </div>
+            <RichView value={i.body} />
+          </article>
+        ))}
+      </div>
+      {!board.ideas.length && (
+        <Empty title="还没有记录想法" icon={<Lightbulb />}>
+          点击任意页面上方的「速记」即可快速记录。
+        </Empty>
+      )}
+    </>
+  );
+}
+const defaultTopics = ["今天发生了什么", "感受与思考", "明天想做的事"];
+export function Diary() {
+  const { board, date, save, busy, notice } = useOS();
+  const [adding, create] = useState(false),
+    [name, rename] = useState("");
+  const topics = [...new Set([...defaultTopics, ...board.topics])];
+  const [draft, set] = useState<Record<string, { base: string; text: string }>>(
+    {},
+  );
+  const entries = board.diary.filter((e) => e.date === date);
+  const unsaved = Object.keys(draft).length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [unsaved]);
+  async function persist() {
+    const edits = Object.entries(draft).map(([key, value]) => ({
+      date: key.slice(0, 10),
+      topic: key.slice(10),
+      ...value,
+    }));
+    if (
+      edits.some(
+        (edit) =>
+          (board.diary.find(
+            (e) => e.date === edit.date && e.topic === edit.topic,
+          )?.body ?? "") !== edit.base,
+      )
+    ) {
+      notice("另一台设备已编辑同一主题，请复制当前文字后刷新核对");
+      return;
+    }
+    if (
+      await save((b) => {
+        for (const e of edits) {
+          b.diary = b.diary.filter(
+            (item) => item.date !== e.date || item.topic !== e.topic,
+          );
+          if (e.text.trim())
+            b.diary.push({ topic: e.topic, date: e.date, body: e.text });
+        }
+      }, "日记已同步")
+    )
+      set({});
+  }
+  return (
+    <>
+      <Section title="日记" subtitle="同一天的各个主题组成一篇日记。">
+        <DateNav />
+        <button
+          className="primary"
+          disabled={busy || !unsaved}
+          onClick={persist}
+        >
+          {unsaved ? <Save /> : <Check />}
+          {unsaved ? "保存日记" : "已保存"}
+        </button>
+      </Section>
+      <article className="panel wide paper">
+        <div className="row">
+          <h2>
+            {short(date)} · 星期{weekday(date)}
+          </h2>
+          <button className="btn" onClick={() => create(!adding)}>
+            <Plus />
+            添加主题
+          </button>
+        </div>
+        {adding && (
+          <form
+            className="topic"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const v = name.trim();
+              if (!v || topics.includes(v)) return notice("请填写新的主题");
+              if (await save((b) => b.topics.push(v))) {
+                rename("");
+                create(false);
+              }
+            }}
+          >
+            <input
+              autoFocus
+              required
+              aria-label="新主题"
+              value={name}
+              maxLength={80}
+              onChange={(e) => rename(e.target.value)}
+              placeholder="主题名称"
+            />
+            <button className="primary">添加</button>
+          </form>
+        )}
+        {topics.map((topic) => {
+          const key = date + topic,
+            base = entries.find((e) => e.topic === topic)?.body ?? "";
+          return (
+            <label key={key}>
+              <NotebookPen />
+              {topic}
+              <textarea
+                value={draft[key]?.text ?? base}
+                rows={4}
+                onChange={(e) =>
+                  set({
+                    ...draft,
+                    [key]: {
+                      base: draft[key]?.base ?? base,
+                      text: e.target.value,
+                    },
+                  })
+                }
+                placeholder="在这里写下今天的记录…"
+              />
+            </label>
+          );
+        })}
+        {unsaved && (
+          <button className="primary" onClick={persist} disabled={busy}>
+            <Save />
+            保存日记
+          </button>
+        )}
+      </article>
+    </>
+  );
+}
+
+export function Reviews() {
+  const { settings, notice, go, date, setDate, today } = useOS();
+  const [kind, select] = useState<Period>("week"),
+    [reports, set] = useState<Report[]>([]),
+    [pending, wait] = useState(false);
+  const { key, start, end } = span(date, kind);
+  const report = reports.find((r) => r.key === key);
+  const [notes, edit] = useState<Record<string, string>>({});
+  const extra = notes[key] ?? report?.extra ?? "";
+  function load() {
+    return api<Report[]>("reviews")
+      .then(set)
+      .catch((e) => notice(e.message));
+  }
+  useEffect(() => {
+    load();
+  }, []);
+  async function generate() {
+    if (!settings.configured) return go("settings");
+    wait(true);
+    try {
+      await api("reviews", { kind, date, extra });
+      await load();
+      notice("复盘已生成");
+    } catch (e) {
+      notice((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  const range = (key: string) => {
+    const [k, d] = key.split(":");
+    const p = span(d, k as Period);
+    return p.start + " 至 " + p.end;
+  };
+  return (
+    <>
+      <Section
+        title="周期复盘"
+        subtitle={
+          settings.configured && settings.config.autoReview
+            ? "已开启云端自动复盘 · 自然周期结束后生成"
+            : "自动复盘未启用，可在 AI 设置中开启。"
+        }
+      >
+        <DateNav />
+      </Section>
+      <div className="chips">
+        {Object.entries(periods).map(([k, name]) => (
+          <button
+            key={k}
+            className={kind === k ? "active" : ""}
+            onClick={() => select(k as Period)}
+          >
+            {name}复盘
+          </button>
+        ))}
+      </div>
+      <div className="review-layout">
+        <section className="panel paper">
+          <h2>{periods[kind]}复盘</h2>
+          <p className="muted">
+            {start} 至 {end}
+          </p>
+          {report && (
+            <>
+              <div className="prose">{report.body}</div>
+              <small>
+                生成于 {day(report.created)} {clock(report.created)}
+              </small>
+            </>
+          )}
+          <label>
+            补充材料（可选）
+            <textarea
+              rows={5}
+              value={extra}
+              onChange={(e) => edit({ ...notes, [key]: e.target.value })}
+              placeholder="补充日记中没有记录的进展、困难或想法…"
+            />
+          </label>
+          <p className="muted">
+            生成时会将本期日记、已完成任务、活动与随笔、打卡和补充材料发给所选
+            AI 服务商。补充后重新生成将更新本期报告。
+          </p>
+          <button
+            disabled={pending || start > today}
+            className="primary"
+            onClick={generate}
+          >
+            {pending ? <RefreshCw className="spin" /> : <Sparkles />}
+            {pending
+              ? "生成中…"
+              : !settings.configured
+                ? "配置 AI"
+                : report
+                  ? "重新生成"
+                  : "生成复盘"}
+          </button>
+        </section>
+        <section className="panel archive">
+          <h3>历史复盘</h3>
+          {!reports.length && (
+            <p className="muted">已生成的复盘会显示在这里。</p>
+          )}
+          {reports.map((r) => (
+            <button
+              key={r.key}
+              className={r.key === key ? "active" : ""}
+              onClick={() => {
+                select(r.key.split(":")[0] as Period);
+                setDate(r.key.split(":")[1]);
+              }}
+            >
+              {periods[r.key.split(":")[0] as Period]}复盘
+              <small>{range(r.key)}</small>
+            </button>
+          ))}
+        </section>
+      </div>
+    </>
+  );
+}
+export function Preferences() {
+  const { settings, setSettings, notice } = useOS();
+  const [cfg, set] = useState<Config>(settings.config),
+    [key, input] = useState(""),
+    [busy, wait] = useState(false);
+  function change(provider: Config["provider"]) {
+    set({
+      ...cfg,
+      provider,
+      model:
+        provider === "openai"
+          ? "gpt-4o-mini"
+          : provider === "deepseek"
+            ? "deepseek-flash"
+            : "",
+      base: "",
+    });
+    input("");
+  }
+  const same =
+    settings.configured &&
+    settings.config.provider === cfg.provider &&
+    settings.config.base === cfg.base;
+  async function save(remove: boolean) {
+    wait(true);
+    try {
+      await api("settings", { config: cfg, key: key.trim(), remove }, "PUT");
+      const next = await api<Settings>("settings");
+      setSettings(next);
+      set(next.config);
+      input("");
+      notice(remove ? "密钥已移除" : "设置已保存");
+    } catch (e) {
+      notice((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      <Section title="AI 设置" subtitle="设置只对当前 IAM 账号生效。" />
+      <form
+        className="panel wide fields settings"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(false);
+        }}
+      >
+        <div className="row">
+          <h2>模型服务</h2>
+          <small>{settings.configured ? "已配置密钥" : "尚未配置"}</small>
+        </div>
+        <label>
+          服务商
+          <select
+            value={cfg.provider}
+            onChange={(e) => change(e.target.value as Config["provider"])}
+          >
+            <option value="deepseek">DeepSeek</option>
+            <option value="openai">OpenAI</option>
+            <option value="custom">第三方 OpenAI 兼容接口</option>
+          </select>
+        </label>
+        {cfg.provider === "custom" && (
+          <label>
+            接口基础地址
+            <input
+              required
+              type="url"
+              pattern="https://.*"
+              placeholder="https://example.com/v1"
+              value={cfg.base}
+              onChange={(e) => set({ ...cfg, base: e.target.value })}
+            />
+            <small>
+              使用公网 HTTPS 地址，系统会自动附加
+              /chat/completions。只填写你信任的服务。
+            </small>
+          </label>
+        )}
+        <label>
+          模型名称
+          <input
+            required
+            value={cfg.model}
+            onChange={(e) => set({ ...cfg, model: e.target.value })}
+          />
+        </label>
+        <label>
+          <KeyRound /> API Key
+          <input
+            type="password"
+            value={key}
+            required={!same}
+            autoComplete="new-password"
+            onChange={(e) => input(e.target.value)}
+            placeholder={
+              same ? "已加密保存，留空保持不变" : "输入自己的 API Key"
+            }
+          />
+        </label>
+        <p className="muted">
+          服务端加密保存密钥。调用可能产生费用，失败时不会自动转给其他服务商。
+        </p>
+        <label className="opt">
+          <input
+            type="checkbox"
+            checked={cfg.autoSort}
+            onChange={(e) => set({ ...cfg, autoSort: e.target.checked })}
+          />
+          <span>
+            自动分类每日看板
+            <small>
+              打开今天的看板时发送任务名称、日期和截止日。手动调整优先。
+            </small>
+          </span>
+        </label>
+        <label className="opt">
+          <input
+            type="checkbox"
+            checked={cfg.autoReview}
+            onChange={(e) => set({ ...cfg, autoReview: e.target.checked })}
+          />
+          <span>
+            云端自动复盘
+            <small>
+              系统可发送本期日记、完成记录、活动随笔、打卡和补充材料。开启后检查最近结束的周、月、季度和年，有材料时自动生成。
+            </small>
+          </span>
+        </label>
+        <div className="actions">
+          <button className="primary" disabled={busy}>
+            <Save />
+            保存设置
+          </button>
+          {settings.configured && (
+            <button
+              type="button"
+              disabled={busy}
+              className="danger"
+              onClick={() =>
+                confirm("移除当前账号的密钥并关闭自动调用？") && save(true)
+              }
+            >
+              <Trash2 />
+              移除密钥
+            </button>
+          )}
+        </div>
+      </form>
+    </>
+  );
+}
