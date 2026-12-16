@@ -1,3 +1,4 @@
+import { useCalendarQueue } from "./CalendarQueue";
 import { useState } from "react";
 import {
   CalendarPlus,
@@ -13,6 +14,7 @@ import {
 import {
   add,
   doneOn,
+  unscheduled,
   inRange,
   statusFor,
   month,
@@ -77,11 +79,21 @@ function GroupCard({ group }: { group: Group }) {
           >
             <strong>{t.title}</strong>
             <div className="meta">
-              <span className={t.deadline < today && !t.done ? "late" : ""}>
-                <Flag />
-                {t.deadline} 截止
-                {t.repeat && (t.repeat.check ? " · 每日打卡" : " · 每日循环")}
-              </span>
+              {t.deadline && (
+                <span className={t.deadline < today && !t.done ? "late" : ""}>
+                  <Flag />
+                  {t.deadline} 截止
+                </span>
+              )}
+              {t.repeat ? (
+                <span>{t.repeat.check ? "每日打卡" : "每日循环"}</span>
+              ) : (
+                !t.done && (
+                  <span>
+                    {board.plans.find((p) => p.task === t.id)?.date ?? "待安排"}
+                  </span>
+                )
+              )}
             </div>
           </button>
           <button
@@ -105,7 +117,8 @@ function GroupCard({ group }: { group: Group }) {
 }
 
 export function Plans() {
-  const { board: b, open, today } = useOS();
+  const { board: b, open, today, go } = useOS();
+  const waiting = unscheduled(b).length;
   const [goal, setGoal] = useState("");
   const filter = b.goals.find((g) => g.id === goal);
   const groups = b.groups.filter((g) =>
@@ -147,6 +160,12 @@ export function Plans() {
         </button>
       </Section>
       <div className="chips">
+        {waiting > 0 && (
+          <button className="queue-jump" onClick={() => go("calendar")}>
+            <CalendarPlus />
+            待安排 · {waiting}
+          </button>
+        )}
         <button
           className={!filter && goal !== "none" ? "active" : ""}
           onClick={() => setGoal("")}
@@ -207,6 +226,7 @@ export function Plans() {
 
 export function Calendar() {
   const { board, date, today, setDate, open } = useOS();
+  const queue = useCalendarQueue();
   const first = weekStart(date.slice(0, 7) + "-01");
   const count = add(first, 34) < month(date, 1) ? 42 : 35;
   const items = rows(board, date, true);
@@ -264,6 +284,7 @@ export function Calendar() {
                     (d.slice(0, 7) !== date.slice(0, 7) ? " other" : "")
                   }
                   key={d}
+                  {...queue.target(d)}
                   onClick={() => setDate(d)}
                   aria-label={d}
                 >
@@ -285,33 +306,36 @@ export function Calendar() {
             })}
           </div>
         </section>
-        <section className="panel daylist">
-          <div className="row">
-            <h3>
-              {short(date)} · 周{weekday(date)}
-            </h3>
-            <button
-              className="icon"
-              aria-label="添加日程"
-              onClick={() => open({ kind: "schedule" })}
-            >
-              <Plus />
-            </button>
-          </div>
-          {items.map((r) => (
-            <TaskLine key={r.id} r={r} dense />
-          ))}
-          {!items.length && (
-            <Empty title="当天暂无安排">
+        <div className="calendar-side">
+          {queue.panel}
+          <section className="panel daylist">
+            <div className="row">
+              <h3>
+                {short(date)} · 周{weekday(date)}
+              </h3>
               <button
-                className="text-btn"
+                className="icon"
+                aria-label="添加日程"
                 onClick={() => open({ kind: "schedule" })}
               >
-                从任务中选择
+                <Plus />
               </button>
-            </Empty>
-          )}
-        </section>
+            </div>
+            {items.map((r) => (
+              <TaskLine key={r.id} r={r} dense />
+            ))}
+            {!items.length && (
+              <Empty title="当天暂无安排">
+                <button
+                  className="text-btn"
+                  onClick={() => open({ kind: "schedule" })}
+                >
+                  从任务中选择
+                </button>
+              </Empty>
+            )}
+          </section>
+        </div>
       </div>
     </>
   );

@@ -69,6 +69,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await button(p, "添加任务").click();
   await p.getByLabel("任务名称").fill("整理样本");
   await p.getByLabel("截止日期").fill(add(day(), 3));
+  await p.getByLabel("安排日期").fill(day());
   await save(p);
   await button(p, "编辑任务组 实验材料").click();
   await p.getByLabel("所属目标").selectOption("");
@@ -463,4 +464,108 @@ test("a minimized desktop can refresh its widget when a phone updates the board"
     .toMatchObject({
       items: [{ title: "从手机更新", time: "08:00", done: false }],
     });
+});
+test("unplanned tasks stay off the calendar until dropped or assigned", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("选一篇论文");
+  await expect(p.getByLabel("截止日期")).toHaveValue("");
+  await expect(p.getByLabel("安排日期")).toHaveValue("");
+  await save(p);
+  await button(p, "添加任务").click();
+  await p.getByLabel("任务名称").fill("整理摄影器材");
+  await p.getByLabel("截止日期").fill(add(day(), 10));
+  await save(p);
+  await button(p, "待安排 · 2").click();
+  const queue = p.getByRole("region", { name: "待安排任务" });
+  const item = queue.locator(".queued-task").filter({ hasText: "选一篇论文" });
+  await expect(item).toBeVisible();
+  await expect(p.locator(".daylist .taskline")).toHaveCount(0);
+  const d = +day().slice(-2) > 25 ? add(day(), -1) : add(day(), 1);
+  await p.screenshot({ path: "test-results/queue.png", fullPage: true });
+  await item.dragTo(button(p, d));
+  await expect(p.locator(".daylist").getByText("选一篇论文")).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await button(p, "撤销排期").click();
+  await expect(item).toBeVisible();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.screenshot({ path: "test-results/queue-mobile.png", fullPage: true });
+  await button(p, "将 选一篇论文 安排到 " + d).click();
+  await expect(item).toHaveCount(0);
+  await p.reload();
+  await button(p, d).click();
+  await expect(p.locator(".daylist").getByText("选一篇论文")).toBeVisible();
+  await p.locator(".daylist").getByLabel("调整 选一篇论文").click();
+  await p
+    .getByRole("dialog")
+    .getByText(/^移出 /)
+    .click();
+  await expect(item).toBeVisible();
+  const { board } = await (await request.get("/api/board")).json();
+  expect(board.plans).toHaveLength(0);
+  expect(board.tasks[0].deadline).toBeNull();
+  expect(board.tasks[1].deadline).toBe(add(day(), 10));
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+test.describe("touch calendar", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 912 },
+  });
+  test("dragging by the handle assigns one date and cancelling a drag keeps the task pending", async ({
+    page: p,
+    request,
+  }) => {
+    await p.goto("/#calendar");
+    await button(p, "添加待安排任务").tap();
+    await p.getByLabel("任务名称").fill("联系导师");
+    await expect(p.getByLabel("安排日期")).toHaveValue("");
+    await save(p);
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const item = p.locator(".queued-task").filter({ hasText: "联系导师" });
+    const target = day().slice(0, 8) + "15";
+    const start = await item.locator(".grip").boundingBox();
+    const dest = await button(p, target).boundingBox();
+    if (!start || !dest) throw new Error("Expected task handle and date cell");
+    const session = await p.context().newCDPSession(p);
+    const touch = (
+      type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+      pos?: { x: number; y: number; width: number; height: number },
+    ) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: pos
+          ? [{ x: pos.x + pos.width / 2, y: pos.y + pos.height / 2 }]
+          : [],
+      });
+    await touch("touchStart", start);
+    await touch("touchMove", dest);
+    await expect(button(p, target)).toHaveAttribute("data-over", "yes");
+    await touch("touchCancel");
+    await expect(p.locator(".drag-preview")).toHaveCount(0);
+    await expect(item).toBeVisible();
+    await touch("touchStart", start);
+    await touch("touchMove", dest);
+    await expect(button(p, target)).toHaveAttribute("data-over", "yes");
+    await p.screenshot({ path: "test-results/drag-touch.png" });
+    await touch("touchEnd");
+    await expect(item).toHaveCount(0);
+    await expect(p.locator(".daylist").getByText("联系导师")).toBeVisible();
+    const { board } = await (await request.get("/api/board")).json();
+    expect(board.plans).toEqual([
+      expect.objectContaining({
+        task: board.tasks[0].id,
+        date: target,
+        time: "",
+      }),
+    ]);
+    await session.detach();
+  });
 });

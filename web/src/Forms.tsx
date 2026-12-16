@@ -36,8 +36,20 @@ const labels = {
   examples: "载入示例",
 };
 export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
-  const { board: b, date: current, today, save, busy, open, notice } = useOS();
+  const {
+    board: b,
+    date: current,
+    today,
+    save,
+    busy,
+    open,
+    notice,
+    page,
+  } = useOS();
   const date = m.date ?? current;
+  const [scheduleDate, setScheduleDate] = useState(
+    m.unscheduled || (page === "plans" && !m.date) ? "" : date,
+  );
   const item = m.id,
     kind = m.kind;
   const goal = b.goals.find((x) => x.id === item),
@@ -165,7 +177,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               id: key,
               title: name,
               group: gr,
-              deadline: val("deadline"),
+              deadline: val("deadline") || null,
               ...(task ? { edited: today } : { created: today }),
               repeat: repeat
                 ? {
@@ -405,7 +417,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   />
                 </label>
               )}
-              {dField("截止日期", "deadline", task?.deadline ?? date)}
+              {dField(
+                "截止日期（可选）",
+                "deadline",
+                task?.deadline ?? "",
+                false,
+              )}
               <div className="split">
                 <label className="tick-option">
                   <input
@@ -445,8 +462,31 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               )}
               {!task && !repeat && (
                 <>
-                  {dField("安排日期", "date", date, false)}
-                  {slotFields()}
+                  <label>
+                    安排日期（可选）
+                    <input
+                      name="date"
+                      type="date"
+                      value={scheduleDate}
+                      onChange={(e) => setScheduleDate(e.target.value)}
+                    />
+                  </label>
+                  {scheduleDate ? (
+                    <>
+                      <button
+                        className="text-btn clear-date"
+                        type="button"
+                        onClick={() => setScheduleDate("")}
+                      >
+                        先不安排日期
+                      </button>
+                      {slotFields()}
+                    </>
+                  ) : (
+                    <small>
+                      先放在日历的「待安排」里，想好后拖到某一天。截止日只作提醒。
+                    </small>
+                  )}
                 </>
               )}
               {task && (

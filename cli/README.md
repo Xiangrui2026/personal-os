@@ -33,7 +33,7 @@ personalos reviews
 ```
 
 - 查询使用 `goals`、`groups`、`tasks`、`habits`、`logs`、`ideas`、`board`。用 `today --date YYYY-MM-DD` 看指定日期安排，`diary` 和 `daily` 查看指定日记和复盘材料。
-- `add-group` 不传 `--goal` 即为独立组。普通任务不传排期则只设截止日期。每日任务用 `--daily`，可加 `--check-in` 关联打卡，`--through` 含最后一天。单独打卡用 `add-habit`。时段不可跨午夜。填起止时间后会在服务器自动启停。
+- `add-group` 不传 `--goal` 即为独立组。截止日期可选。普通任务不传日期与时间就会保留在待安排列表中。用 `personalos unscheduled` 查看，想好后用 `personalos schedule ID --date YYYY-MM-DD` 排入日历。每日任务用 `--daily`，可加 `--check-in` 关联打卡，`--through` 含最后一天。单独打卡用 `add-habit`。时段不可跨午夜。填起止时间后会在服务器自动启停。
 - `done`、`undo`、`skip`、`restore` 后接 ID 和可选的 `--date`。后两者用于当日移出与恢复。四象限 `rank` 值依次为 1 重要紧急、2 重要不紧急、3 紧急不重要、4 不重要不紧急、auto 恢复自动。
 - `start --task ID` 启动关联计时，`start "阅读" --switch` 切换活动，`stop --note "读至第二章"` 结束并追加随笔。日记默认追加到所选主题，用 `--replace` 才会覆盖该部分。
 - Markdown 参数可以传 `-` 从 UTF-8 标准输入读取。AI 也可直接向 `personalos --stdin` 传 JSON 字符串数组，例如 `["idea","复习公式 $x^2$"]`。这两种输入不同时使用。

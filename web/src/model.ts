@@ -13,7 +13,7 @@ export type Task = Dated & {
   id: string;
   title: string;
   group: string;
-  deadline: string;
+  deadline: string | null;
   done: boolean;
   finished: string | null;
   lastSlot?: number;
@@ -89,6 +89,7 @@ export type Row = {
   title: string;
   done: boolean;
   daily: boolean;
+  isTask: boolean;
   recurring: boolean;
   time: string;
   deadline: string | null;
@@ -124,6 +125,7 @@ export type Dialog = {
   q?: number;
   date?: string;
   parent?: string;
+  unscheduled?: boolean;
 };
 export const id = () => crypto.randomUUID();
 export const day = (ms = Date.now()) =>
@@ -273,6 +275,7 @@ function agenda(
         !(
           t.finished === date ||
           (!t.done &&
+            t.deadline &&
             (t.deadline === date || (date === today && t.deadline < date)))
         ))
     )
@@ -283,6 +286,7 @@ function agenda(
       title: t.title,
       time: slot?.stop ? slot.time + "–" + slot.stop : (slot?.time ?? ""),
       daily: !!rule?.check,
+      isTask: true,
       recurring: !!rule,
       done: rule ? states.get(t.id) === "done" : t.done,
       deadline: t.deadline,
@@ -300,6 +304,7 @@ function agenda(
       title: h.title,
       time: h.time,
       daily: true,
+      isTask: false,
       recurring: true,
       done: states.get(h.id) === "done",
       deadline: null,
@@ -340,6 +345,10 @@ export function toggle(b: Board, item: string, date: string) {
     t.finished = t.done ? day() : null;
   } else
     tick(b, item, date, statusFor(b, item, date) === "done" ? null : "done");
+}
+export function unscheduled(b: Board) {
+  const planned = new Set(b.plans.map((p) => p.task));
+  return b.tasks.filter((t) => !t.done && !t.repeat && !planned.has(t.id));
 }
 export function schedule(
   b: Board,

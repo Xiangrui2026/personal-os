@@ -12,11 +12,12 @@
 
 ## 已确认的证据
 
-- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 当前确认版本 `2216d84`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
+- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 当前确认版本 `c3a94f3`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
 - 计划与打卡共用逐日状态，固定任务每 10 秒检查启停。已覆盖时间分析、Markdown 公式、逐主题日记模板、全部业务记录的五类复盘。北京时间 22 点后生成日报，跨日按输入指纹核对补记，周期复盘参考日报和原始材料。主提示词在 `src/prompts/daily.md`。
 - IAM 勾选信任设备最长 5 天，否则 30 分钟。令牌隔离、撤销、到期和 CLI 工作流均已测试。模拟 AI 通过。生产凭据只留在服务环境。
 - [已签名 Android 0.1.5](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.5) 已验证 v2、v3 签名和四种 ABI。Android 15 模拟器已安装、启动，识别到组件并显示 IAM 表单。
 - Qt 以登录身份控制目录授权，支持桌面日程、速记、按日或区间预览日记与复盘、自动总结 Idea。临时 Vault 测试覆盖幂等、手动改动、跨账号和路径保护。未写入真实 Vault。
+- 待安排任务可不填任何日期。日历可鼠标拖放、触摸拖动或点按、撤销、移除排期，CLI 支持 `unscheduled`。本地 13 项 Rust、4 项 CLI、16 项浏览器测试通过，含取消触摸、刷新和保留截止日。
 
 ## 未决问题
 
@@ -24,4 +25,4 @@
 
 ## 下一步
 
-完成最小化同步复测、Windows 可执行包的构建与启动验证，确认 Android 云端检查和生产版本并交付下载链接。
+按截止日与重要性给出 AI 选期候选，由用户确认加入。完成 Windows 便携包验证与发布，核对线上版本及两端下载。

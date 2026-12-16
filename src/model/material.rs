@@ -61,7 +61,9 @@ impl Board {
                 ));
             }
         }
+        let mut planned = HashSet::new();
         for a in &self.plans {
+            planned.insert(&a.task);
             if p.contains(a.date) {
                 related.insert(&a.task);
                 out.push(format!(
@@ -160,7 +162,7 @@ impl Board {
         let goal_names: HashMap<_, _> = self.goals.iter().map(|g| (&g.id, &g.title)).collect();
         for t in &self.tasks {
             let mut relevant = related.contains(&t.id)
-                || p.contains(t.deadline)
+                || dated(t.deadline)
                 || dated(t.finished)
                 || dated(t.created)
                 || dated(t.edited);
@@ -187,9 +189,17 @@ impl Board {
                 "截至本期未完成".to_owned()
             };
             let group = group_names.get(&t.group).map_or("无", |n| n.as_str());
+            let deadline = t
+                .deadline
+                .map_or_else(|| "未设截止日".into(), |d| format!("{d} 截止"));
+            let pending = if t.repeat.is_none() && !planned.contains(&t.id) && !t.done {
+                " · 待安排"
+            } else {
+                ""
+            };
             out.push(format!(
-                "任务 · {} · 组 {group} · {} 截止 · {state}",
-                t.title, t.deadline
+                "任务 · {} · 组 {group} · {deadline} · {state}{pending}",
+                t.title
             ));
         }
         for g in &self.groups {
@@ -228,6 +238,7 @@ mod tests {
             "goals":[{"id":"o","title":"读书","body":"公式 $x^2$"}],
             "groups":[{"id":"g","goal":"o","title":"研讨"},{"id":"f","created":date,"title":"独立组"}],
             "tasks":[{"id":"t","group":"g","title":"预习","deadline":date,"done":false,"repeat":{"since":date,"time":"15:00","stop":"15:30","check":true}},
+             {"id":"u","group":"g","title":"研究预案","created":date,"done":false},
              {"id":"e","group":"g","title":"交稿","deadline":date,"done":true,"finished":date}],
             "plans":[{"task":"t","date":date,"time":"14:00"}],
             "habits":[{"id":"h","title":"拉伸","since":date,"time":""}],
@@ -246,6 +257,8 @@ mod tests {
             "读书",
             "公式 $x^2$",
             "研讨",
+            "待安排",
+            "研究预案",
             "独立组",
             "交稿",
             "完成",

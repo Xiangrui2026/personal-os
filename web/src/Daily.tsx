@@ -91,7 +91,7 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
         title="调整象限与安排"
         onClick={() =>
           open({
-            kind: dense && !!r.deadline ? "schedule" : "row",
+            kind: dense && r.isTask ? "schedule" : "row",
             id: r.id,
             date,
           })
@@ -128,7 +128,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
             <button
               className="linebody"
               onClick={() =>
-                open({ kind: r.deadline ? "task" : "habit", id: r.id, date })
+                open({ kind: r.isTask ? "task" : "habit", id: r.id, date })
               }
             >
               <strong>{r.title}</strong>
@@ -138,7 +138,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
                     ? "当日已移出，未打卡"
                     : r.done
                       ? "当日已打卡"
-                      : r.deadline
+                      : r.isTask
                         ? "关联循环任务"
                         : "每日重复"}
                 </small>
@@ -167,7 +167,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
                 <X />
               </button>
             )}
-            {!compact && !r.deadline && (
+            {!compact && !r.isTask && (
               <button
                 className="text-btn"
                 onClick={() =>

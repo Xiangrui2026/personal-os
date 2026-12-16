@@ -134,6 +134,7 @@ def agenda(b, day):
             item["finished"] == day
             or (
                 not item["done"]
+                and item.get("deadline")
                 and (
                     item["deadline"] == day or day == today() and item["deadline"] < day
                 )
@@ -346,6 +347,9 @@ def parser():
         command(name, "Read " + name)
     command("today", "Read agenda, daily completion and running timer", dated=True)
     command("diary", "Read diary sections", dated=True)
+    command(
+        "unscheduled", "List open, non-repeating tasks with no dates on the calendar"
+    )
     command("daily", "Read daily review and supporting material", dated=True)
     goal = command("add-goal", "Create a goal")
     goal.add_argument("title")
@@ -361,7 +365,7 @@ def parser():
     )
     task.add_argument("title")
     task.add_argument("--group", required=True)
-    task.add_argument("--deadline", required=True, type=iso)
+    task.add_argument("--deadline", type=iso)
     task.add_argument("--daily", action="store_true")
     task.add_argument("--through", type=iso, help="Last day inclusive")
     task.add_argument("--check-in", action="store_true")
@@ -411,6 +415,13 @@ def run(client, args):
         return snapshot
     if cmd in READ:
         return b[cmd]
+    if cmd == "unscheduled":
+        scheduled = {p["task"] for p in b["plans"]}
+        return [
+            t
+            for t in b["tasks"]
+            if not t["done"] and not t.get("repeat") and t["id"] not in scheduled
+        ]
     if cmd == "today":
         return {
             "date": day,

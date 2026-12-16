@@ -55,7 +55,7 @@ pub struct Task {
     edited: Option<NaiveDate>,
     title: String,
     group: String,
-    deadline: NaiveDate,
+    deadline: Option<NaiveDate>,
     done: bool,
     finished: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

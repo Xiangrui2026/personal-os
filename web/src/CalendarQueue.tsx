@@ -1,0 +1,224 @@
+import { useState, type DragEvent, type PointerEvent } from "react";
+import { CalendarPlus, GripVertical, Inbox, Plus, Undo2 } from "lucide-react";
+import { schedule, short, unscheduled, type Task } from "./model";
+import { useOS } from "./ui";
+import "./queue.css";
+
+const mime = "application/x-personal-os-task";
+const dayAt = (x: number, y: number) =>
+  document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-calendar-day]")
+    ?.dataset.calendarDay;
+
+export function useCalendarQueue() {
+  const { board, busy, date, today, open, setDate, save } = useOS();
+  const [drag, setDrag] = useState("");
+  const [over, hover] = useState("");
+  const [finger, move] = useState<{
+    x: number;
+    y: number;
+    title: string;
+  } | null>(null);
+  const [last, remember] = useState<{ id: string; day: string }>();
+  const [query, search] = useState("");
+  const waiting = unscheduled(board);
+  const group = new Map(board.groups.map((g) => [g.id, g.title]));
+  const visible = waiting.filter((t) =>
+    (t.title + " " + group.get(t.group))
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const canUndo =
+    last &&
+    board.plans.some(
+      (p) => p.task === last.id && p.date === last.day && !p.time && !p.stop,
+    );
+  function end() {
+    setDrag("");
+    hover("");
+    move(null);
+  }
+  async function place(id: string, day?: string) {
+    end();
+    const task = waiting.find((t) => t.id === id);
+    if (!task || !day || busy) return;
+    if (
+      await save(
+        (b) => schedule(b, id, day, ""),
+        "「" + task.title + "」已排入 " + short(day),
+      )
+    ) {
+      remember({ id, day });
+      setDate(day);
+      if (waiting.length === 1) search("");
+    }
+  }
+  async function undo() {
+    if (!last || !canUndo) return;
+    if (
+      await save((b) => {
+        b.plans = b.plans.filter(
+          (p) =>
+            p.task !== last.id || p.date !== last.day || !!p.time || !!p.stop,
+        );
+      }, "已放回待安排")
+    )
+      remember(undefined);
+  }
+  function target(d: string) {
+    return {
+      "data-calendar-day": d,
+      "data-over": over === d ? "yes" : undefined,
+      onDragOver: (e: DragEvent) => {
+        if (!drag) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        hover(d);
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (
+          e.relatedTarget instanceof Node &&
+          e.currentTarget.contains(e.relatedTarget)
+        )
+          return;
+        hover((prev) => (prev === d ? "" : prev));
+      },
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        if (drag && drag === e.dataTransfer.getData(mime)) void place(drag, d);
+        else end();
+      },
+    };
+  }
+  function touch(task: Task) {
+    return {
+      onPointerDown: (e: PointerEvent<HTMLSpanElement>) => {
+        if (busy || e.pointerType === "mouse" || !e.isPrimary) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag(task.id);
+        move({ x: e.clientX, y: e.clientY, title: task.title });
+      },
+      onPointerMove: (e: PointerEvent<HTMLSpanElement>) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        if (e.clientY < 100) window.scrollBy(0, -18);
+        else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 18);
+        move({ x: e.clientX, y: e.clientY, title: task.title });
+        hover(dayAt(e.clientX, e.clientY) ?? "");
+      },
+      onPointerUp: (e: PointerEvent<HTMLSpanElement>) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const d = dayAt(e.clientX, e.clientY);
+        e.currentTarget.releasePointerCapture(e.pointerId);
+        void place(task.id, d);
+      },
+      onPointerCancel: end,
+    };
+  }
+  const panel = (
+    <section className="panel queue" aria-label="待安排任务">
+      <div className="row">
+        <h3>
+          <Inbox />
+          待安排 <small>{waiting.length}</small>
+        </h3>
+        <button
+          className="icon"
+          aria-label="添加待安排任务"
+          onClick={() => open({ kind: "task", unscheduled: true })}
+        >
+          <Plus />
+        </button>
+      </div>
+      {canUndo && (
+        <div className="placed" role="status">
+          <span>已排入 {short(last.day)}</span>
+          <button disabled={busy} onClick={undo} className="text-btn">
+            <Undo2 />
+            撤销排期
+          </button>
+        </div>
+      )}
+      {waiting.length ? (
+        <>
+          <p>
+            拖到日历，或点右侧按钮排入 <b>{short(date)}</b>
+          </p>
+          {(waiting.length > 5 || !!query) && (
+            <input
+              type="search"
+              placeholder="搜索任务或任务组"
+              aria-label="搜索待安排任务"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          )}
+          <div className="queue-list">
+            {visible.map((t) => (
+              <div
+                key={t.id}
+                className={"queued-task" + (drag === t.id ? " dragging" : "")}
+                draggable={!busy}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(mime, t.id);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDrag(t.id);
+                }}
+                onDragEnd={end}
+              >
+                <span className="grip" title="拖到某一天" {...touch(t)}>
+                  <GripVertical />
+                </span>
+                <button
+                  className="linebody"
+                  onClick={() => open({ kind: "schedule", id: t.id, date })}
+                >
+                  <strong>{t.title}</strong>
+                  <small>
+                    {group.get(t.group)}
+                    {t.deadline && (
+                      <span className={t.deadline < today ? "late" : ""}>
+                        {" "}
+                        · {short(t.deadline)}截止
+                      </span>
+                    )}
+                  </small>
+                </button>
+                <button
+                  className="icon place"
+                  disabled={busy}
+                  title={"排入 " + short(date)}
+                  aria-label={"将 " + t.title + " 安排到 " + date}
+                  onClick={() => place(t.id, date)}
+                >
+                  <CalendarPlus />
+                </button>
+              </div>
+            ))}
+            {!visible.length && <small>没有匹配的任务</small>}
+          </div>
+        </>
+      ) : (
+        <button
+          className="dashed"
+          onClick={() => open({ kind: "task", unscheduled: true })}
+        >
+          <Plus />
+          先记任务，稍后排期
+        </button>
+      )}
+      {finger && (
+        <div
+          className="drag-preview"
+          style={{
+            left: Math.max(8, Math.min(finger.x - 80, window.innerWidth - 195)),
+            top: Math.max(6, finger.y - 58),
+          }}
+        >
+          {over ? short(over) + " · " : ""}
+          {finger.title}
+        </div>
+      )}
+    </section>
+  );
+  return { target, panel };
+}

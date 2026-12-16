@@ -77,6 +77,13 @@ class Contract(unittest.TestCase):
     def execute(self, *argv):
         return cli.run(self.client, self.parse.parse_args(argv))
 
+    def setUp(self):
+        response = self.client.call("board")
+        self.assertTrue(response["demo"])
+        for value in response["board"].values():
+            value.clear()
+        self.client.call("board", response)
+
     def test_workflow(self):
         goal = self.execute("add-goal", "音乐", "--body", "**基础**")["id"]
         group = self.execute("add-group", "练习", "--goal", goal)["id"]
@@ -125,6 +132,15 @@ class Contract(unittest.TestCase):
         ):
             self.assertIn(v, text)
         self.assertEqual(self.execute("reviews"), [])
+
+    def test_keep_task_unscheduled_then_place_on_calendar(self):
+        group = self.execute("add-group", "待办")["id"]
+        task = self.execute("add-task", "无日期任务", "--group", group)["id"]
+        self.assertIn(task, [t["id"] for t in self.execute("unscheduled")])
+        self.assertNotIn(task, [t["id"] for t in self.execute("today")["items"]])
+        self.execute("schedule", task)
+        self.assertNotIn(task, [t["id"] for t in self.execute("unscheduled")])
+        self.assertIn(task, [t["id"] for t in self.execute("today")["items"]])
 
     def test_read_only_and_conflicts(self):
         snap = self.reader.call("board")

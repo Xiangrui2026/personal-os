@@ -1,0 +1,170 @@
+.calendar-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.queue {
+  padding: 16px;
+  min-width: 0;
+}
+.queue h3,
+.queue h3 small,
+.placed,
+.queued-task,
+.queue-jump {
+  display: flex;
+  align-items: center;
+}
+.queue h3,
+.queue-jump {
+  gap: 7px;
+}
+.queue h3 svg,
+.queue-jump svg {
+  width: 16px;
+  color: var(--blue);
+}
+.queue h3 small {
+  font-size: 12px;
+  background: #edf3ff;
+  border-radius: 7px;
+  padding: 2px 7px;
+  color: #2860cc;
+}
+.queue p {
+  margin: 5px 0 12px;
+  font-size: 12px;
+  color: #6a7990;
+  line-height: 1.7;
+}
+.queue p b {
+  color: #315eca;
+  font-weight: 500;
+}
+.queue input {
+  margin-bottom: 9px;
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.queue .dashed {
+  margin-top: 12px;
+}
+.queue-list {
+  display: grid;
+  gap: 7px;
+  max-height: 365px;
+  overflow: auto;
+}
+.queued-task {
+  border: 1px solid #e2e9f4;
+  background: #f9fbff;
+  border-radius: 10px;
+  min-width: 0;
+  padding: 9px 7px 9px 1px;
+  gap: 5px;
+  cursor: grab;
+}
+.queued-task:hover {
+  border-color: #9fb9f2;
+}
+.queued-task.dragging {
+  opacity: 0.5;
+}
+.queue .grip {
+  display: flex;
+  color: #93a4c0;
+  align-self: stretch;
+  align-items: center;
+  padding: 0 3px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.queue .grip svg {
+  width: 16px;
+  pointer-events: none;
+}
+.queue .linebody {
+  min-width: 0;
+  cursor: grab;
+}
+.queue .linebody strong,
+.queue .linebody small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.queue .linebody small {
+  margin-top: 3px;
+  font-size: 11px;
+}
+.queue .place {
+  flex-shrink: 0;
+  background: #edf3ff;
+  color: var(--blue);
+}
+.queue .place:hover {
+  background: #dce9ff;
+}
+.grid .day[data-over="yes"] {
+  background: #dfeafe;
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.grid .day[data-over="yes"] b {
+  color: white;
+  background: #265bdc;
+}
+.placed {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #2556ba;
+  background: #f0f5ff;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.placed .text-btn {
+  font-size: 12px;
+  gap: 3px;
+}
+.drag-preview {
+  position: fixed;
+  pointer-events: none;
+  z-index: 90;
+  max-width: 184px;
+  background: #245de0;
+  color: white;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 9px 12px;
+  box-shadow: 0 4px 22px #162d672d;
+  border-radius: 10px;
+  font-size: 13px;
+}
+@media (max-width: 1090px) and (min-width: 751px) {
+  .calendar-side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+@media (max-width: 750px) {
+  .queue .grip {
+    padding: 0 7px;
+  }
+  .queue .place {
+    width: 40px;
+    height: 40px;
+  }
+  .queue-list {
+    max-height: 260px;
+  }
+  .queued-task {
+    padding-block: 6px;
+  }
+}
