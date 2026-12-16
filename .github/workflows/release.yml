@@ -2,7 +2,7 @@ name: Web and server
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
+    paths: ['cli/**', 'src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -27,6 +27,7 @@ jobs:
           cargo +1.98.0 clippy --all-targets --locked -- -D warnings
           cargo +1.98.0 test --locked
           cargo +1.98.0 build --locked
+          python3 -m unittest discover -s cli -v
       - working-directory: web
         run: |
           npm ci
