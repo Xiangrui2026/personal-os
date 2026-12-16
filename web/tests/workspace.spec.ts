@@ -427,3 +427,40 @@ test("native capture opens an idea without discarding another draft", async ({
   });
   expect(snapshot).not.toHaveProperty("diary");
 });
+test("a minimized desktop can refresh its widget when a phone updates the board", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#daily");
+  await expect(
+    p.getByRole("heading", { name: "今天", exact: true }),
+  ).toBeVisible();
+  const state = await (await request.get("/api/board")).json();
+  state.board.habits.push({
+    id: "widget",
+    title: "从手机更新",
+    since: day(),
+    time: "08:00",
+    until: null,
+  });
+  const update = await request.put("/api/board", {
+    headers: {
+      Origin: "http://127.0.0.1:8065",
+      "X-Personal-OS": state.account,
+    },
+    data: { board: state.board, version: state.version },
+  });
+  expect(update.ok()).toBe(true);
+  await p.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      value: true,
+      configurable: true,
+    });
+    window.dispatchEvent(new Event("personal-os:refresh"));
+  });
+  await expect
+    .poll(() => p.evaluate(() => window.osSnapshot))
+    .toMatchObject({
+      items: [{ title: "从手机更新", time: "08:00", done: false }],
+    });
+});

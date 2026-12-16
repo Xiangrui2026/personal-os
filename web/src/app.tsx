@@ -258,13 +258,17 @@ function App() {
   useEffect(() => {
     if (!state) return;
     let valid = true;
-    const check = async () => {
+    const check = async (event?: Event) => {
       const d = day();
       if (d !== today) {
         if (date === today) setDate(d);
         changeDay(d);
       }
-      if (saving.current || document.hidden) return;
+      if (
+        saving.current ||
+        (document.hidden && event?.type !== "personal-os:refresh")
+      )
+        return;
       try {
         const current = version.current;
         const snap = await api<Snapshot>("board?since=" + current);
@@ -284,10 +288,12 @@ function App() {
     };
     const timer = setInterval(check, 12000);
     window.addEventListener("focus", check);
+    window.addEventListener("personal-os:refresh", check);
     return () => {
       valid = false;
       clearInterval(timer);
       window.removeEventListener("focus", check);
+      window.removeEventListener("personal-os:refresh", check);
     };
   }, [state, today, date, modal]);
   useEffect(() => {

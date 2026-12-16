@@ -1,0 +1,234 @@
+"""Small, one-way Qt interface to the logged-in, first-party workbench page.
+
+No QWebChannel object is exposed to web content. Neither file paths nor a
+writable filesystem API enter the page. HTTP-only cookies stay in WebEngine.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import time
+
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+
+SITE = "https://os.shitpool.click/"
+IAM = "https://iam.shitpool.click/"
+
+
+def same_origin(url: QUrl, origin: str) -> bool:
+    source = QUrl(origin)
+    return (
+        url.isValid()
+        and url.scheme() == source.scheme()
+        and url.host() == source.host()
+        and url.port(443) == source.port(443)
+        and not url.userInfo()
+    )
+
+
+class WorkspacePage(QWebEnginePage):
+    def __init__(self, profile, parent, home=SITE):
+        super().__init__(profile, parent)
+        self.home = home
+        for option in (
+            "JavascriptCanOpenWindows",
+            "LocalContentCanAccessRemoteUrls",
+            "LocalContentCanAccessFileUrls",
+            "AllowRunningInsecureContent",
+            "PluginsEnabled",
+        ):
+            self.settings().setAttribute(
+                getattr(QWebEngineSettings.WebAttribute, option), False
+            )
+
+    def acceptNavigationRequest(self, url, navigation_type, is_main_frame):
+        return is_main_frame and (same_origin(url, self.home) or same_origin(url, IAM))
+
+    def createWindow(self, window_type):
+        return None
+
+    def chooseFiles(self, mode, old_files, accepted_mime_types):
+        return []
+
+    def javaScriptConsoleMessage(self, level, message, line_number, source_id):
+        # Avoid accidentally printing private data or sensitive redirect URLs.
+        pass
+
+    def is_workspace(self):
+        return same_origin(self.url(), self.home) and self.url().path() == "/"
+
+
+# Execute only these fixed operations. All variable values enter as encoded JSON.
+START_REQUEST = """
+(key, req) => {
+  const {account, action, payload} = req;
+  const run = async () => {
+    if (window.osSnapshot?.account !== account) throw 401;
+    const get = async (path, body) => {
+      const options = {cache:'no-store',credentials:'same-origin',redirect:'error',
+        headers:{'Content-Type':'application/json','X-Personal-OS':account}};
+      if (body) {options.method='POST';options.body=JSON.stringify(body);}
+      const r=await fetch('/api/'+path,options);
+      if (!r.ok) throw r.status;
+      return r.json();
+    };
+    const check=async () => {
+      const r=await get('board?since='+(window.osSnapshot?.version??-1));
+      if (r.account!==account || window.osSnapshot?.account!==account) throw 401;
+      if (r.board && document.hidden) window.dispatchEvent(new Event('personal-os:refresh'));
+    };
+    if (action==='verify') {await check(); return true;}
+    if (action==='daily') {
+      const b=await get('board');
+      if (b.account!==account) throw 401;
+      const inside = d => d>=payload.first && d<=payload.last;
+      const reports=payload.first===payload.last ?
+        [(await get('daily?date='+encodeURIComponent(payload.first))).report].filter(Boolean) :
+        (await get('reviews')).filter(r=>r.key.startsWith('day:') && inside(r.key.slice(4)));
+      await check();
+      return {entries:b.board.diary.filter(e=>inside(e.date)),reports};
+    }
+    if (action==='summary') {
+      const result=await get('summary',payload);
+      await check();
+      return result;
+    }
+    throw 400;
+  };
+  run().then(value=>{window[key]=JSON.stringify({value});},
+      e=>{window[key]=JSON.stringify({error:Number(e)||0});});
+}
+"""
+
+
+class Bridge(QObject):
+    changed = Signal(object)
+    warning = Signal(str)
+
+    def __init__(self, page):
+        super().__init__(page)
+        self.page = page
+        self.account = ""
+        self.latest = None
+        self.generation = 0
+        self.verified = 0.0
+        self.verifying = False
+        self.poller = QTimer(self, interval=2000)
+        self.poller.timeout.connect(self.poll)
+        page.loadStarted.connect(self.lock)
+        page.loadFinished.connect(self.poll)
+        page.renderProcessTerminated.connect(self.lock)
+        self.poller.start()
+
+    def lock(self, *_):
+        was = self.account
+        self.generation += 1
+        self.account = ""
+        self.latest = None
+        self.verified = 0.0
+        self.verifying = False
+        if was:
+            self.changed.emit(None)
+
+    def usable(self):
+        return (
+            bool(self.account)
+            and self.page.is_workspace()
+            and time.monotonic() - self.verified < 45
+        )
+
+    def poll(self, *_):
+        if not self.page.is_workspace():
+            if self.account:
+                self.lock()
+            return
+        if self.account and not self.usable():
+            self.lock()
+        generation = self.generation
+
+        def received(value):
+            if generation != self.generation or not self.page.is_workspace():
+                return
+            if not value or not isinstance(value, str):
+                self.lock()
+                return
+            snapshot = json.loads(value)
+            if not isinstance(snapshot, dict) or not snapshot.get("account"):
+                self.lock()
+                return
+            account = snapshot["account"]
+            if self.account and account != self.account:
+                self.lock()
+                return
+            if self.verifying:
+                return
+            if time.monotonic() - self.verified >= 25 or not self.account:
+                self.verifying = True
+
+                def done(ok):
+                    self.verifying = False
+                    if ok:
+                        self.verified = time.monotonic()
+                        self.account = account
+                        self.publish(snapshot)
+
+                self.request("verify", {}, done, expected=account)
+            else:
+                self.publish(snapshot)
+
+        self.page.runJavaScript("JSON.stringify(window.osSnapshot ?? null)", received)
+
+    def publish(self, snapshot):
+        if snapshot != self.latest:
+            self.latest = snapshot
+            self.changed.emit(snapshot)
+
+    def request(self, action, payload, callback, expected=None):
+        if not self.page.is_workspace() or (not expected and not self.usable()):
+            self.lock()
+            return
+        account = expected or self.account
+        key = json.dumps("__osQt" + secrets.token_hex(12))
+        args = json.dumps(
+            {"account": account, "action": action, "payload": payload},
+            ensure_ascii=True,
+        )
+        generation = self.generation
+        deadline = time.monotonic() + (12 if action == "verify" else 125)
+
+        def wait():
+            if generation != self.generation or not self.page.is_workspace():
+                return
+            self.page.runJavaScript(
+                f"(()=>{{const v=window[{key}]; if(v)delete window[{key}];return v || '';}})()",
+                receive,
+            )
+
+        def receive(raw):
+            if generation != self.generation or not self.page.is_workspace():
+                return
+            if not raw and time.monotonic() < deadline:
+                QTimer.singleShot(250, self, wait)
+                return
+            result = json.loads(raw) if raw else {"error": 0}
+            if "error" in result:
+                code = result["error"]
+                if code in (401, 403) or action == "verify":
+                    self.lock()
+                if code not in (401, 403):
+                    self.warning.emit(
+                        {
+                            412: "已暂停 Idea 归档，请先在 AI 设置中填写个人 API Key。",
+                            429: "服务繁忙，请稍后重试。",
+                            502: "AI 接口暂不可用，请检查模型和密钥。",
+                        }.get(code, "未能完成请求，请检查网络和登录状态。")
+                    )
+                if generation == self.generation:
+                    callback(None)
+            else:
+                callback(result["value"])
+
+        self.page.runJavaScript(f"({START_REQUEST})({key},{args});")
+        QTimer.singleShot(120, self, wait)
