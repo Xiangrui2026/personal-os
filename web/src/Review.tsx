@@ -7,6 +7,7 @@ import {
   KeyRound,
   Lightbulb,
   NotebookPen,
+  NotebookTabs,
   Pencil,
   Plus,
   RefreshCw,
@@ -320,6 +321,10 @@ export function Reviews() {
         }
       >
         <DateNav />
+        <button className="btn" onClick={() => go("drafts")}>
+          <NotebookTabs />
+          复盘草稿
+        </button>
       </Section>
       <div className="chips">
         {Object.entries(periods).map(([k, name]) => (
@@ -352,7 +357,7 @@ export function Reviews() {
             onChange={(v) => edit({ ...notes, [key]: v })}
           />
           <p className="muted">
-            生成时会将本期目标与任务组、任务和日程、象限、打卡与跳过、计时与随笔、Idea、日记和补充材料发给所选
+            生成时会将本期目标与任务组、任务和日程、象限、打卡与跳过、计时与随笔、Idea、日记、整理后的草稿和补充材料发给所选
             AI 服务商。周期复盘也会参考已生成的日报。重新生成会更新本期报告。
           </p>
           <button
@@ -402,6 +407,7 @@ export function Preferences() {
     set({
       ...cfg,
       provider,
+      visionModel: "",
       model:
         provider === "openai"
           ? "gpt-4o-mini"
@@ -485,6 +491,19 @@ export function Preferences() {
           />
         </label>
         <label>
+          草稿视觉模型（可选）
+          <input
+            maxLength={160}
+            value={cfg.visionModel ?? ""}
+            placeholder="留空使用上面的模型"
+            onChange={(e) => set({ ...cfg, visionModel: e.target.value })}
+          />
+          <small>
+            需要支持图片输入、流式输出的模型。草稿图片仅发往此账号选择的服务商，共用当前
+            API Key。
+          </small>
+        </label>
+        <label>
           <KeyRound /> API Key
           <input
             type="password"
@@ -523,8 +542,8 @@ export function Preferences() {
           <span>
             云端自动复盘
             <small>
-              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记和补充材料发送给所选服务商。每日
-              22
+              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记、草稿和补充材料发送给所选服务商。每日分析会逐页识别草稿图片并将想法存入
+              Idea 速记。每日 22
               点后生成，跨日时按变化更新。周、月、季度、年度复盘会参考日报及原始记录，可能多次调用。
             </small>
           </span>

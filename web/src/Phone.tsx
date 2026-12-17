@@ -12,6 +12,7 @@ import {
   Lightbulb,
   LogOut,
   Menu,
+  NotebookTabs,
   Plus,
   Settings2,
   Target,
@@ -89,7 +90,7 @@ const destinations = [
   ["ideas", Lightbulb],
   ["diary", BookOpen],
   ["reviews", ChartNoAxesCombined],
-  ["settings", Settings2],
+  ["drafts", NotebookTabs],
 ] as const;
 type SheetName = "more" | "add";
 export function PhoneTools({
@@ -172,7 +173,9 @@ export function PhoneNavigation({ logout }: { logout: () => void }) {
         <button
           aria-expanded={sheet === "more"}
           aria-current={
-            destinations.some(([p]) => p === page) ? "page" : undefined
+            page === "settings" || destinations.some(([p]) => p === page)
+              ? "page"
+              : undefined
           }
           onClick={() => toggle("more")}
         >
@@ -186,7 +189,7 @@ export function PhoneNavigation({ logout }: { logout: () => void }) {
             {destinations.map(([p, Icon]) => (
               <button key={p} onClick={() => jump(p)}>
                 <Icon />
-                {p === "settings" ? "设置" : pageNames[p]}
+                {pageNames[p]}
               </button>
             ))}
           </div>
@@ -200,6 +203,10 @@ export function PhoneNavigation({ logout }: { logout: () => void }) {
           )}
           <div className="phone-account">
             <span>{name}</span>
+            <button onClick={() => jump("settings")}>
+              <Settings2 />
+              设置
+            </button>
             <button
               onClick={() => {
                 close();

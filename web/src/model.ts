@@ -71,6 +71,7 @@ export type Snapshot = {
 export type Config = {
   provider: "deepseek" | "openai" | "custom";
   model: string;
+  visionModel?: string;
   base: string;
   autoSort: boolean;
   autoReview: boolean;
@@ -109,6 +110,7 @@ export const pageNames = {
   ideas: "Idea 速记",
   diary: "日记",
   reviews: "周期复盘",
+  drafts: "复盘草稿",
   settings: "AI 与令牌",
 };
 export type Page = keyof typeof pageNames;

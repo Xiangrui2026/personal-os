@@ -25,7 +25,21 @@ export default function MarkdownView({ text }: { text: string }) {
             ) : (
               <span>{children}</span>
             ),
-          img: ({ alt }) => <span>{alt || "图片"}</span>,
+          img: ({ src, alt }) =>
+            typeof src === "string" &&
+            /^\/api\/drafts\/[a-f0-9]{32}\/pages\/[1-9]\d?(?:\/clips\/[1-9]\d?)?$/.test(
+              src,
+            ) ? (
+              <img
+                className="draft-clip"
+                src={src}
+                alt={alt || "草稿图块"}
+                loading="lazy"
+                decoding="async"
+              />
+            ) : (
+              <span>{alt || "图片"}</span>
+            ),
           table: ({ children }) => (
             <div className="table-scroll">
               <table>{children}</table>

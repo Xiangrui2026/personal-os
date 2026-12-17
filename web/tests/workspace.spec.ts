@@ -162,6 +162,7 @@ test("mobile navigation and login design", async ({ page: p }) => {
     "ideas",
     "diary",
     "reviews",
+    "drafts",
     "settings",
   ]) {
     await p.goto("/#" + path);

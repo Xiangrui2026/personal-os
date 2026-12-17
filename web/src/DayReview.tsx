@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw, Sparkles, NotebookTabs, ChevronRight } from "lucide-react";
 import { api } from "./api";
 import { useReviewStream } from "./ReviewStream";
 import { clock, day, type Report } from "./model";
 import { MarkdownEditor, RichView } from "./Markdown";
 import { useOS } from "./ui";
 
-type DailyData = { report: Report | null; material: string };
+type DailyData = {
+  report: Report | null;
+  material: string;
+  drafts?: { pages: number; pending: number; failed: number; changed: boolean };
+};
 
 export function DayReview() {
   const { board, date, today, settings, go, notice } = useOS();
@@ -38,6 +42,7 @@ export function DayReview() {
     };
   }, [board, date, refresh]);
   const report = data?.report;
+  const papers = data?.drafts;
   const notes = extra ?? report?.extra ?? "";
   async function generate() {
     if (!settings.configured) return go("settings");
@@ -82,11 +87,30 @@ export function DayReview() {
       )}
       {date <= today && (
         <>
+          <button className="draft-summary" onClick={() => go("drafts")}>
+            <NotebookTabs />
+            <span>
+              复盘草稿 {papers?.pages ? "· " + papers.pages + " 页" : ""}
+              <small>
+                {!papers?.pages
+                  ? "上传或查看当天草稿纸"
+                  : [
+                      papers.pending && papers.pending + " 页待识别",
+                      papers.failed && papers.failed + " 页需要重试",
+                      report && papers.changed && "复盘待更新",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "查看原页与整理结果"}
+              </small>
+            </span>
+            <ChevronRight />
+          </button>
           <details>
             <summary>查看当天复盘材料</summary>
             <pre>{data?.material || "暂无当日记录"}</pre>
             <small>
-              当前记录与补充材料将发给所选 AI 服务商，计时中记录按读取时长计算。
+              当前记录、尚未整理的草稿图片与补充材料将发给所选 AI
+              服务商，计时中记录按读取时长计算。
             </small>
           </details>
           <details>

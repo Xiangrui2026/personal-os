@@ -11,6 +11,7 @@ import {
   BookOpen,
   Lightbulb,
   ChartNoAxesCombined,
+  NotebookTabs,
   Target,
   CalendarCheck,
   CloudCheck,
@@ -39,6 +40,7 @@ import { Workspace, useNow, useOS } from "./ui";
 import { Daily, Habits, Timeline } from "./Daily";
 import { Plans, Calendar } from "./Plans";
 import { Ideas, Diary, Reviews, Preferences } from "./Review";
+import { Drafts } from "./Drafts";
 import { Forms } from "./Forms";
 import "./style.css";
 import "./phone.css";
@@ -52,6 +54,7 @@ const pages = {
   ideas: Ideas,
   diary: Diary,
   reviews: Reviews,
+  drafts: Drafts,
   settings: Preferences,
 };
 const icons = {
@@ -63,12 +66,13 @@ const icons = {
   ideas: Lightbulb,
   diary: BookOpen,
   reviews: ChartNoAxesCombined,
+  drafts: NotebookTabs,
   settings: Settings2,
 };
 const navigation: [string, Page[]][] = [
   ["工作空间", ["daily", "plans", "calendar"]],
   ["执行", ["timeline", "habits"]],
-  ["回顾", ["ideas", "diary", "reviews"]],
+  ["复盘", ["ideas", "diary", "reviews", "drafts"]],
 ];
 function hash(): Page {
   const p = location.hash.slice(1);
@@ -418,7 +422,8 @@ function App() {
       <div hidden={page !== "diary"}>
         <Diary />
       </div>
-      {page !== "diary" && <Current />}
+      <Drafts key={state.account} />
+      {page !== "diary" && page !== "drafts" && <Current />}
     </>
   );
   return (
