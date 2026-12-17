@@ -1,7 +1,12 @@
 //! Private, dated scratch paper. A shortcut sends bytes only. It cannot run the
 //! model or inspect the workspace using an upload-only token.
 pub mod media;
+mod notes;
+mod recognition;
 mod store;
+mod transcription;
+pub(crate) use notes::{acknowledge, append_material, dirty_days, revision, summary};
+pub(crate) use recognition::process;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -16,7 +21,7 @@ use axum::{
     extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
-    routing::{delete, get},
+    routing::{delete, get, post},
 };
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -32,9 +37,14 @@ pub fn routes() -> Router<App> {
                 .post(upload)
                 .layer(DefaultBodyLimit::max(media::MAX_UPLOAD + 65536)),
         )
+        .route("/api/drafts/recognize", post(recognition::recognize))
         .route("/api/drafts/{id}", delete(remove))
         .route("/api/drafts/{id}/original", get(original))
-        .route("/api/drafts/{id}/pages/{page}", get(page))
+        .route(
+            "/api/drafts/{id}/pages/{page}",
+            get(page).put(notes::update),
+        )
+        .route("/api/drafts/{id}/pages/{page}/clips/{part}", get(clip))
 }
 
 #[derive(Deserialize)]
@@ -168,4 +178,14 @@ fn preview(s: &App, owner: &str, id: &str, n: u32, part: u32) -> Result<Response
         bytes,
     )
         .into_response())
+}
+async fn clip(
+    State(s): State<App>,
+    user: User,
+    Path((id, n, part)): Path<(String, u32, u32)>,
+) -> Result<Response> {
+    if part == 0 {
+        return Err(Status::NOT_FOUND);
+    }
+    preview(&s, &user.sub, &id, n, part)
 }

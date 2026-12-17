@@ -8,6 +8,7 @@ use crate::{
     model::{Importance, plain, today},
 };
 use axum::{Json, extract::State, http::HeaderMap, response::Response};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::NaiveDate;
 use reqwest::{Client, Url};
 use rusqlite::{OptionalExtension, params};
@@ -24,6 +25,8 @@ const INVALID: Status = Status::UNPROCESSABLE_ENTITY;
 pub struct Config {
     pub provider: String,
     pub model: String,
+    #[serde(default)]
+    pub vision_model: String,
     pub base: String,
     pub auto_sort: bool,
     pub auto_review: bool,
@@ -35,6 +38,7 @@ impl Default for Config {
         Self {
             provider: "deepseek".into(),
             model: "deepseek-flash".into(),
+            vision_model: String::new(),
             base: String::new(),
             auto_sort: true,
             auto_review: false,
@@ -97,6 +101,8 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
         || !key.bytes().all(|b| b.is_ascii_graphic())
         || cfg.model.trim().is_empty()
         || cfg.model.len() > 160
+        || cfg.vision_model.len() > 160
+        || cfg.vision_model.chars().any(char::is_control)
         || cfg.daily_prompt.len() > 16000
     {
         return Err(BAD);
@@ -192,6 +198,14 @@ pub async fn complete(s: &App, id: &str, instruction: &str, input: &str) -> Resu
 pub async fn write(s: &App, id: &str, instruction: &str, input: &str) -> Result<String> {
     request(s, id, instruction, Value::String(input.into()), true).await
 }
+pub async fn vision(s: &App, id: &str, page: &[u8]) -> Result<String> {
+    let image = format!("data:image/jpeg;base64,{}", STANDARD.encode(page));
+    let input = json!([
+        {"type":"text","text":"请按系统要求顺序转录这一页草稿，只输出 JSON。"},
+        {"type":"image_url","image_url":{"url":image}}
+    ]);
+    request(s, id, include_str!("prompts/drafts.md"), input, false).await
+}
 async fn request(
     s: &App,
     id: &str,
@@ -215,7 +229,12 @@ async fn request(
     } else {
         s.ai.clone()
     };
-    let mut payload = json!({"model":cfg.model,"stream":true,"messages":[{"role":"system","content":instruction},{"role":"user","content":input}]});
+    let model = if input.is_array() && !cfg.vision_model.trim().is_empty() {
+        cfg.vision_model.trim()
+    } else {
+        &cfg.model
+    };
+    let mut payload = json!({"model":model,"stream":true,"messages":[{"role":"system","content":instruction},{"role":"user","content":input}]});
     if cfg.provider == "deepseek" {
         payload["thinking"] = json!({"type":"disabled"})
     }

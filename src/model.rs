@@ -127,7 +127,7 @@ pub struct Log {
 pub struct Idea {
     pub id: String,
     pub body: Value,
-    created: i64,
+    pub(crate) created: i64,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Entry {

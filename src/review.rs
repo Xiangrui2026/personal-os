@@ -2,6 +2,7 @@ use crate::{
     App, Status, ai,
     auth::User,
     db::Result,
+    drafts,
     model::{Period, today},
 };
 use axum::{
@@ -71,12 +72,16 @@ pub async fn daily(
         )
         .optional()
     })?;
-    let material = s.db.read(&user.sub)?.1.material(&p);
-    Ok(Json(json!({"report":report,"material":material})))
+    let material = materials(&s, &user.sub, &p)?;
+    let drafts = drafts::summary(&s, &user.sub, q.date)?;
+    Ok(Json(
+        json!({"report":report,"material":material,"drafts":drafts}),
+    ))
 }
 
 fn materials(s: &App, id: &str, p: &Period) -> Result<String> {
     let mut text = s.db.read(id)?.1.material(p);
+    drafts::append_material(s, id, p, &mut text)?;
     if p.kind == "day" {
         return Ok(text);
     }
@@ -156,6 +161,16 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
     if automatic && !cfg.auto_review {
         return Err(Status::PRECONDITION_FAILED);
     }
+    let revision = if p.kind == "day" {
+        let processed = drafts::process(s, id, p.start, automatic).await?;
+        if processed.failed > 0 {
+            ai::stream::stage("部分草稿未识别，已保留原页").await;
+        }
+        drafts::revision(s, id, p.start)?
+    } else {
+        None
+    };
+    let clean = |c: &rusqlite::Connection| drafts::acknowledge(c, id, p.start, revision);
     let saved_extra = if automatic {
         s.db.run(|c| {
             c.query_row(
@@ -172,7 +187,7 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
     let material = materials(s, id, p)?;
     if saved_extra.trim().is_empty() && material.trim().is_empty() {
         return if automatic {
-            Ok(())
+            s.db.run(clean)
         } else {
             Err(Status::UNPROCESSABLE_ENTITY)
         };
@@ -185,7 +200,7 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
     }
     let fingerprint = format!("{:x}", hash.finalize());
     if automatic && s.db.run(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM report_inputs WHERE owner=? AND period=? AND fingerprint=?)",
-        params![id,key,fingerprint],|r|r.get::<_,bool>(0)))? {return Ok(());}
+        params![id,key,fingerprint],|r|r.get::<_,bool>(0)))? {return s.db.run(clean);}
     ai::stream::stage("整理复盘材料").await;
     let text = compact(s, id, format!("{material}\n本期补充材料：{saved_extra}")).await?;
     ai::stream::stage("生成复盘").await;
@@ -200,6 +215,7 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
             "INSERT OR REPLACE INTO report_inputs VALUES(?,?,?)",
             params![id, key, fingerprint],
         )?;
+        clean(&tx)?;
         tx.commit()
     })?;
     Ok(())
@@ -259,6 +275,20 @@ async fn evening(s: &App, id: &str, local: chrono::DateTime<Utc>) -> Result<()> 
     Ok(())
 }
 
+// A page shared after an evening report, or backdated from an iPad, can
+// arrive after the normal checkpoint for that day has advanced.
+async fn changed_days(s: &App, id: &str, local: chrono::DateTime<Utc>) -> Result<()> {
+    let through = if local.hour() >= 22 {
+        local.date_naive()
+    } else {
+        local.date_naive() - Days::new(1)
+    };
+    for day in drafts::dirty_days(s, id, through)? {
+        let period = Period::for_day("day", day).ok_or(Status::BAD_REQUEST)?;
+        run(s, id, &period, "", true).await?;
+    }
+    Ok(())
+}
 pub async fn schedule(s: App) {
     loop {
         let users = s.db.run(|c| {
@@ -271,6 +301,10 @@ pub async fn schedule(s: App) {
             for id in users {
                 if let Err(e) = evening(&s, &id, Utc::now() + chrono::Duration::hours(8)).await {
                     eprintln!("evening review deferred: {e}");
+                }
+                if let Err(e) = changed_days(&s, &id, Utc::now() + chrono::Duration::hours(8)).await
+                {
+                    eprintln!("draft review deferred: {e}");
                 }
                 for kind in KINDS {
                     if let Err(e) = catch_up(&s, &id, kind, today()).await {
@@ -401,3 +435,6 @@ mod tests {
         worker.abort()
     }
 }
+
+#[cfg(test)]
+mod paper_tests;
