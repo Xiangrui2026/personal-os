@@ -1,39 +1,114 @@
-import React, {useEffect, useRef, useState} from 'react';
-import {AppRegistry, BackHandler, NativeModules, Text, TouchableOpacity, View} from 'react-native';
-import {SafeAreaProvider, SafeAreaView} from 'react-native-safe-area-context';
-import {WebView} from 'react-native-webview';
+import React, { useEffect, useRef, useState } from "react";
+import { AppRegistry, BackHandler, NativeModules, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { WebView } from "react-native-webview";
+import { Recovery } from "./Recovery";
+import {
+  allowed,
+  iam,
+  message,
+  networkFailure,
+  probe,
+  site,
+} from "./workspace";
 
-const site='https://os.shitpool.click/';
-const iam='https://iam.shitpool.click/';
-const allowed=url=>url.startsWith(site)||url.startsWith(iam);
-
-function PersonalOS(){
- const web=useRef(null),back=useRef(false);
- const [key,setKey]=useState(0)
- useEffect(()=>{
-  const listener=BackHandler.addEventListener('hardwareBackPress',()=>{
-   if(!back.current)return false;
-   web.current?.goBack();return true;
-  });
-  return ()=>listener.remove();
- },[])
- return <SafeAreaProvider>
-  <SafeAreaView style={{flex:1, backgroundColor:'#fff'}}>
-   <WebView ref={web} key={key} source={{uri:site}} originWhitelist={['*']}
-    onShouldStartLoadWithRequest={r=>allowed(r.url)}
-    allowFileAccess={false} mixedContentMode="never" thirdPartyCookiesEnabled={false}
-    javaScriptCanOpenWindowsAutomatically={false}
-    onNavigationStateChange={s=>{back.current=s.canGoBack}}
-    onMessage={({nativeEvent:e})=>{
-     if(e.url.startsWith(site)&&e.data.length<65536)NativeModules.Agenda.update(e.data)
-    }}
-    renderError={()=><View style={{flex:1,justifyContent:'center',alignItems:'center'}}>
-     <Text>当前无法连接到工作空间</Text>
-     <TouchableOpacity style={{padding:20}} onPress={()=>setKey(k=>k+1)}><Text style={{color:'#245ee7'}}>重新连接</Text></TouchableOpacity>
-    </View>}
-    onRenderProcessGone={()=>setKey(k=>k+1)}
-   />
-  </SafeAreaView>
- </SafeAreaProvider>
+const source = { uri: site };
+const incompatible =
+  "页面未能显示。请更新 Android 系统 WebView 或 Chrome，或使用浏览器打开。";
+function Workspace({ retry, software }) {
+  const web = useRef(null),
+    back = useRef(false);
+  const version = NativeModules.Agenda?.webViewVersion;
+  const [issue, setIssue] = useState(
+    version === "missing"
+      ? "系统网页组件不可用。请在系统设置里启用或更新 Android 系统 WebView。"
+      : "",
+  );
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (issue || !loading) return;
+    const guard = setTimeout(
+      () =>
+        setIssue(
+          "等待页面响应超时。请检查网络，或尝试更新 Android 系统 WebView。",
+        ),
+      24000,
+    );
+    return () => clearTimeout(guard);
+  }, [loading, issue]);
+  useEffect(() => {
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!web.current || !back.current) return false;
+      web.current.goBack();
+      return true;
+    });
+    return () => listener.remove();
+  }, []);
+  return (
+    <View style={{ flex: 1 }}>
+      {!issue && (
+        <WebView
+          ref={web}
+          source={source}
+          style={{ flex: 1, backgroundColor: "#fff" }}
+          originWhitelist={["*"]}
+          onShouldStartLoadWithRequest={(r) => allowed(r.url)}
+          allowFileAccess={false}
+          mixedContentMode="never"
+          thirdPartyCookiesEnabled={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          domStorageEnabled
+          androidLayerType={software ? "software" : "none"}
+          onNavigationStateChange={(s) => {
+            back.current = s.canGoBack;
+          }}
+          onLoad={({ nativeEvent }) => {
+            if (nativeEvent.url.startsWith(iam)) setLoading(false);
+          }}
+          onError={({ nativeEvent }) =>
+            setIssue(networkFailure(nativeEvent.code))
+          }
+          onHttpError={({ nativeEvent }) =>
+            setIssue(
+              "服务器返回 HTTP " + nativeEvent.statusCode + "，请稍后重试。",
+            )
+          }
+          injectedJavaScript={probe}
+          onMessage={({ nativeEvent }) => {
+            const msg = message(nativeEvent);
+            if (!msg) return;
+            if (msg.type === "error") {
+              setIssue(incompatible);
+              return;
+            }
+            if (msg.type === "snapshot")
+              NativeModules.Agenda?.update(msg.payload);
+            setLoading(false);
+          }}
+          renderError={() => null}
+          onRenderProcessGone={() =>
+            setIssue("系统已停止网页进程。重新连接将使用兼容渲染模式。")
+          }
+        />
+      )}
+      {(!!issue || loading) && (
+        <Recovery issue={issue} version={version} retry={retry} />
+      )}
+    </View>
+  );
 }
-AppRegistry.registerComponent('PersonalOS',()=>PersonalOS);
+function PersonalOS() {
+  const [attempt, restart] = useState(0);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#fff" }}>
+        <Workspace
+          key={attempt}
+          software={attempt > 0}
+          retry={() => restart((n) => n + 1)}
+        />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+AppRegistry.registerComponent("PersonalOS", () => PersonalOS);

@@ -32,6 +32,9 @@ jobs:
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - run: npm ci
         working-directory: mobile
+      - name: Test cold start and bridge messages
+        working-directory: mobile
+        run: node --test workspace.test.cjs
       - name: Assemble self-contained APK
         working-directory: mobile/android
         env:
@@ -84,4 +87,4 @@ jobs:
           gh release create "android-v0.1.${GITHUB_RUN_NUMBER}" PersonalOS.apk PersonalOS.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Personal OS · Android 0.1.${GITHUB_RUN_NUMBER}" \
-            --notes "Android 7.0 及以上。下载 PersonalOS.apk 安装，通过 Maggot IAM 登录。主屏可添加「今日安排」。"
+            --notes "Android 7.0 及以上。下载 PersonalOS.apk 覆盖安装。新增启动状态和超时恢复，重试使用兼容渲染模式。建议保持系统 WebView 已更新。"

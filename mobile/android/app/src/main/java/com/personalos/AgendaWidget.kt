@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
+import android.os.Build
+import android.webkit.WebView
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
@@ -29,12 +31,20 @@ class AgendaPackage : ReactPackage {
 class AgendaModule(private val app: ReactApplicationContext) : ReactContextBaseJavaModule(app) {
     override fun getName() = "Agenda"
 
+    override fun getConstants(): MutableMap<String, Any> {
+        val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { WebView.getCurrentWebViewPackage()?.versionName ?: "missing" }
+                .getOrDefault("unknown")
+        } else "unknown"
+        return mutableMapOf("webViewVersion" to version)
+    }
+
     @ReactMethod
     fun update(value: String) {
         val prefs = app.getSharedPreferences("agenda", Context.MODE_PRIVATE)
         val snapshot = runCatching { JSONObject(value) }.getOrNull()
         val changes = prefs.edit().clear()
-        if (snapshot != null && snapshot.has("items")) {
+        if (snapshot != null && snapshot.optJSONArray("items") != null) {
             changes.putString("date", snapshot.optString("date"))
             val items = snapshot.getJSONArray("items")
             val lines = (0 until minOf(5,items.length())).mapNotNull { i ->
