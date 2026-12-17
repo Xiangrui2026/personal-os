@@ -91,6 +91,11 @@ function Login({ reason }: { reason: string }) {
     .split(/\s+/)
     .includes("PersonalOS-Android");
   const [remember, setRemember] = useState(android);
+  const section = hash();
+  const query = new URLSearchParams();
+  if (android && remember) query.set("device", "android");
+  if (section !== "daily") query.set("page", section);
+  const search = query.toString();
   return (
     <div className="login" data-os-ready="login">
       <section className="poster">
@@ -132,7 +137,7 @@ function Login({ reason }: { reason: string }) {
           )}
           <a
             className="btn primary"
-            href={android && remember ? "/login?device=android" : "/login"}
+            href={search ? "/login?" + search : "/login"}
           >
             通过 IAM 登录 <ArrowRight />
           </a>

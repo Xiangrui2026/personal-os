@@ -30,6 +30,7 @@ struct Flow {
     state: String,
     verifier: String,
     remember_android: bool,
+    landing: &'static str,
 }
 #[derive(Clone, Deserialize, serde::Serialize)]
 pub struct User {
@@ -68,6 +69,24 @@ fn set(r: &mut Response, key: &str, value: &str, seconds: i64) {
 #[derive(Deserialize)]
 pub struct Login {
     device: Option<String>,
+    page: Option<String>,
+}
+
+// Keep the destination within this short-lived login flow. Only fixed local
+// routes are allowed. The IAM callback URL and its parameters never change.
+fn landing(page: Option<&str>) -> &'static str {
+    match page {
+        Some("plans") => "/#plans",
+        Some("calendar") => "/#calendar",
+        Some("timeline") => "/#timeline",
+        Some("habits") => "/#habits",
+        Some("ideas") => "/#ideas",
+        Some("diary") => "/#diary",
+        Some("reviews") => "/#reviews",
+        Some("drafts") => "/#drafts",
+        Some("settings") => "/#settings",
+        _ => "/",
+    }
 }
 
 pub async fn login(
@@ -94,6 +113,7 @@ pub async fn login(
         state: random(),
         verifier: random(),
         remember_android,
+        landing: landing(query.page.as_deref()),
     };
     let challenge = B64.encode(Sha256::digest(flow.verifier.as_bytes()));
     let mut url = reqwest::Url::parse_with_params(
@@ -213,7 +233,7 @@ pub async fn callback(State(s): State<App>, h: HeaderMap, Query(q): Query<Callba
         return failed();
     };
     let id = random();
-    let mut r = Redirect::to("/").into_response();
+    let mut r = Redirect::to(f.landing).into_response();
     if forget(&s, &cookie(&h, SID)).is_err()
         || issue_session(&s, &id, session, f.remember_android, &mut r).is_err()
     {
@@ -412,6 +432,45 @@ mod tests {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
 
+    #[tokio::test]
+    async fn login_remembers_only_local_sections_without_changing_the_iam_callback() {
+        let app = crate::service(true, ":memory:").unwrap();
+        for (page, expected) in [
+            ("drafts", "/#drafts"),
+            ("settings", "/#settings"),
+            ("calendar", "/#calendar"),
+            ("unknown", "/"),
+            ("%2F%2Fother.invalid", "/"),
+            ("drafts%23settings", "/"),
+            ("https%3A%2F%2Fother.invalid", "/"),
+        ] {
+            let response = crate::router(app.clone())
+                .oneshot(
+                    Request::get(format!("/login?device=android&page={page}"))
+                        .header("user-agent", "WebView PersonalOS-Android")
+                        .header("sec-fetch-site", "same-origin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let url = reqwest::Url::parse(response.headers()[header::LOCATION].to_str().unwrap())
+                .unwrap();
+            assert_eq!(
+                url.query_pairs()
+                    .find(|(k, _)| k == "redirect_uri")
+                    .unwrap()
+                    .1,
+                CALLBACK
+            );
+            assert!(!url.query_pairs().any(|(k, _)| k == "page"));
+            let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+            let id = cookie.split_once('=').unwrap().1.split(';').next().unwrap();
+            let store = app.auth.lock().await;
+            assert_eq!(store.flows[id].landing, expected);
+            assert!(store.flows[id].remember_android);
+        }
+    }
     #[tokio::test]
     async fn android_grants_require_interactive_auth_and_first_party_consent() {
         let app = crate::service(true, ":memory:").unwrap();

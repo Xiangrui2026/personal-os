@@ -85,6 +85,15 @@ test.describe("trusted Android", () => {
     await expect(login).toHaveAttribute("href", "/login?device=android");
     await consent.uncheck();
     await expect(login).toHaveAttribute("href", "/login");
+    await page.goto("/#drafts");
+    await expect(login).toHaveAttribute("href", "/login?page=drafts");
+    await consent.check();
+    await expect(login).toHaveAttribute(
+      "href",
+      "/login?device=android&page=drafts",
+    );
+    await page.goto("/#//other.invalid");
+    await expect(login).toHaveAttribute("href", "/login?device=android");
   });
   test("another device can be signed out without closing the current session", async ({
     page,

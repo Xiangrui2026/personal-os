@@ -11,16 +11,15 @@
 
 ## 已确认的证据
 
-- [仓库](https://github.com/Xiangrui2026/personal-os) 的 main 通过 CI 发布到 production，服务器每两分钟拉取并健康检查。[线上](https://os.shitpool.click) 运行 [服务端 `780e350`](https://github.com/Xiangrui2026/personal-os/actions/runs/50075017833)，匿名访问工作台数据返回 401，[状态页](https://status.shitpool.click) 已登记。
-- [Android 0.1.8](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.8) 已下载核对 SHA-256。修复旧内核缺失接口和只返回来源域名时的加载超时。[Android 11 和 15 测试](https://github.com/Xiangrui2026/personal-os/actions/runs/50011910670)通过断网恢复、冷启动、切换后台、组件注册、90 天选项和 IAM 表单检查。手机默认保持登录 90 天，可取消或从设置撤销，网页和 Windows 沿用 IAM 信任设备最多 5 天。服务端重启、会话过期和撤销已测试。
-- 31 项浏览器测试通过。覆盖 320 至 412 像素宽度、四格空态、任务展开和调整、时间记录、日记、手势排期与推荐。任务可无日期、固定时段或循环，共用逐日打卡状态。每日、周、月、季、年复盘可补充资料，日报主提示词在 `src/prompts/daily.md`，每人可增补。北京时间 22 点后生成日报。
-- [Windows 0.1.3](https://github.com/Xiangrui2026/personal-os/releases/tag/windows-v0.1.3) 已发布，含 CLI 文件上传，已核对下载文件哈希，新增 Qt 草稿对话框后 8 项本地测试连续两次通过，已验证 WebEngine 上传、原文件下载与登录失效后的拦截。真实 Vault 未动，临时库验证日记与复盘导出、自动总结 Idea、手动改动和跨账号保护。
-- [iPad 上传接口](ipad-shortcuts.md)和流式识别通过 26 项服务端、5 项 CLI 测试，覆盖 PDF 分页、加密保存、去重、账号和令牌隔离、拒绝损坏文件。线上匿名请求及无效上传令牌均返回 401。模拟视觉模型验证图块、失败保留原图、Idea 去重、跨日补传及各类复盘。复盘草稿页已验证手机和桌面排版、LaTeX、重试、视觉模型设置与跨端编辑冲突。
+- [线上工作台](https://os.shitpool.click)运行 [`de1676c`](https://github.com/Xiangrui2026/personal-os/actions/runs/50077392840)。main 通过 CI 后发布到 production，服务器每两分钟检查。容器健康，256 MiB 限制已生效。测试 PNG、两页 PDF 成功生成预览，五个私有接口匿名请求及无效上传令牌均返回 401。[状态监控](https://status.shitpool.click)正常。
+- [Android 0.1.8](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.8) 与 [Windows 0.1.4](https://github.com/Xiangrui2026/personal-os/releases/tag/windows-v0.1.4) 已下载核对 SHA-256。[Android 11 和 15](https://github.com/Xiangrui2026/personal-os/actions/runs/50078629082)通过断网恢复、冷启动、前后台切换、组件注册、90 天选项和 IAM 表单验证。[Windows](https://github.com/Xiangrui2026/personal-os/actions/runs/50078222606)通过 8 项 Qt 测试、打包启动与 CLI 检查，临时库验证 Obsidian 写入保护和草稿文件对话框。
+- 本地 27 项 Rust、31 项浏览器、5 项 CLI 测试通过。覆盖手机四象限和空态、随时排期、计时打卡、日记、IAM 登录返回页、手机会话重启和撤销。手机下次认证可选择 90 天，网页及 Windows 信任设备最多 5 天。
+- [iPad 草稿纸](ipad-shortcuts.md)支持单独上传令牌、加密保存、逐页校对。模拟流式模型验证图块、失败保留原图、Idea 去重、并发修改、补传和各类复盘。开启自动复盘后北京时间 22 点起生成日报。主提示词在 `src/prompts/daily.md`，个人可补充。
 
 ## 未决问题
 
-首版固定在线、北京时间。未使用实体手机、真实用户账号、真实 Vault 或付费 AI 密钥验收。图像识别效果取决于用户选择的视觉模型。
+首版在线使用，按北京时间。未用实体手机、真实 IAM 账号、个人 Vault 或付费 AI 密钥验收。手写识别和裁剪效果取决于所选视觉模型。
 
 ## 下一步
 
-核对 [Web 发布](https://github.com/Xiangrui2026/personal-os/actions/runs/50077392840)、线上容器渲染与监控。验证新版 Windows 包和 Android 安装包，整理三端使用入口。
+核对登录返回页修复发布后的线上资源、入口与健康状态，整理仓库首页和三端使用说明。

@@ -173,7 +173,10 @@ test("mobile navigation and login design", async ({ page: p }) => {
   }
   await p.route("**/api/board", (r) => r.fulfill({ status: 401 }));
   await p.reload();
-  await expect(p.getByText("通过 IAM 登录")).toHaveAttribute("href", "/login");
+  await expect(p.getByText("通过 IAM 登录")).toHaveAttribute(
+    "href",
+    "/login?page=settings",
+  );
   await p.setViewportSize({ width: 1360, height: 830 });
   await p.screenshot({ path: "test-results/login.png" });
 });
