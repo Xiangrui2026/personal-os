@@ -118,6 +118,8 @@ def main():
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)
     launch()
+    if int(os.environ.get("APK_BUILD", "0")) >= 8:
+        find(r"保持登录\s*90\s*天")
     node = find("通过 IAM 登录")
     screenshot("welcome")
     assert "com.personalos/.AgendaWidget" in adb(
