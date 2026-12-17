@@ -2,7 +2,7 @@
 
 ## 目标
 
-交付[第一版](v1.md)的计划、执行、记录与复盘。在线工作台由网页、Windows Qt 和 Android 共享。把 iPad 上传的草稿纸纳入云端复盘，提取 Idea，保留 Markdown 正文、公式和未识别图块。
+交付[第一版](v1.md)的计划、执行、记录与复盘。手机有独立操作布局，今日任务四象限常显，安卓要长期保持登录。把 iPad 上传的草稿纸纳入云端复盘，提取 Idea，保留 Markdown 正文、公式和未识别图块。
 
 ## 不可违反的约束
 
@@ -11,10 +11,10 @@
 
 ## 已确认的证据
 
-- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 线上发布分支已更新到 `5ef1345`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
+- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 线上发布分支已更新到 `7664d78`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
 - 计划与打卡共用逐日状态，固定任务每 10 秒检查启停。已覆盖时间分析、Markdown 公式、逐主题日记模板、全部业务记录的五类复盘。北京时间 22 点后生成日报，跨日按输入指纹核对补记，周期复盘参考日报和原始材料。主提示词在 `src/prompts/daily.md`。
 - IAM 勾选信任设备最长 5 天，否则 30 分钟。令牌隔离、撤销、到期和 CLI 工作流均已测试。模拟 AI 通过。生产凭据只留在服务环境。
-- [已签名 Android 0.1.5](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.5) 已验证 v2、v3 签名和四种 ABI。Android 15 模拟器已安装、启动，识别到组件并显示 IAM 表单。
+- [已签名 Android 0.1.6](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.6) 已验证 v2、v3 签名和四种 ABI。Android 15 模拟器已安装、启动，识别到组件并显示 IAM 表单。
 - Qt 以登录身份控制目录授权，支持桌面日程、速记、按日或区间预览日记与复盘、自动总结 Idea。临时 Vault 测试覆盖幂等、手动改动、跨账号和路径保护。未写入真实 Vault。7 项 Qt 测试通过，[Windows 0.1.2](https://github.com/Xiangrui2026/personal-os/releases/tag/windows-v0.1.2) 已验证独立启动、IAM 登录页和 CLI。Windows 云端打包时校验 SHA-256，APK 另已下载核验。
 - 待安排任务可不填任何日期。日历可鼠标拖放、触摸拖动或点按、撤销、移除排期，CLI 支持 `unscheduled`。本地 17 项 Rust、4 项 CLI、20 项浏览器测试通过，含取消触摸、刷新、保留截止日以及重要性标记与清除。任务重要性进入四象限和复盘材料，CLI 支持 `--importance`。
 - 日历按日期、重要性和已排负荷推荐 1 到 3 项。支持逐条、整批加入及撤销。账户隔离、模型异常降级、不改动原始日程均已验证。
@@ -27,4 +27,4 @@
 
 ## 下一步
 
-先发布 Android 兼容修复，核验断网、重试、冷启动和 IAM。实现仅上传草稿的 AccessToken、iPad 快捷指令文件接口、按日多模态识别、剪图、Idea 与每日及周期复盘联动。
+核验 Android 断网重试、冷启动和 IAM，落实手机长期登录与四格常显的今日页。实现仅上传草稿的 AccessToken、iPad 快捷指令文件接口、按日多模态识别、剪图、Idea 与每日及周期复盘联动。

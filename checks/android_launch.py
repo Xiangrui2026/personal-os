@@ -1,5 +1,6 @@
 """Smoke-test the signed Android release using only a fresh, logged-out emulator."""
 
+import os
 import re
 import subprocess
 import time
@@ -71,16 +72,58 @@ def find(pattern, seconds=75, check_rendered=False):
     raise AssertionError("Expected sign-in UI missing")
 
 
-def main():
+def launch():
     result = adb("shell", "am", "start", "-W", "-n", "com.personalos/.MainActivity")
     assert "Status: ok" in result, result
+
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def offline_retry():
+    # Only used on an isolated emulator created by this workflow.
+    assert adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+    try:
+        adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+        adb("shell", "svc", "data", "disable")
+        adb("shell", "svc", "wifi", "disable")
+        time.sleep(3)
+        launch()
+        retry = find("重新连接", seconds=45)
+        find("在浏览器中打开", seconds=12)
+        screenshot("offline")
+    finally:
+        adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+        adb("shell", "svc", "data", "enable")
+        adb("shell", "svc", "wifi", "enable")
+    for _ in range(30):
+        if "VALIDATED" in adb("shell", "dumpsys", "connectivity"):
+            break
+        time.sleep(2)
+    time.sleep(5)
+    tap(retry)
+    find("通过 IAM 登录")
+    screenshot("recovered")
+    print("Offline recovery and compatibility-mode retry passed.")
+    adb("shell", "am", "force-stop", "com.personalos")
+
+
+def main():
+    if int(os.environ.get("APK_BUILD", "0")) >= 6:
+        offline_retry()
+    launch()
+    find("通过 IAM 登录")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    time.sleep(1)
+    launch()
     node = find("通过 IAM 登录")
     screenshot("welcome")
     assert "com.personalos/.AgendaWidget" in adb(
         "shell", "dumpsys", "appwidget"
     ).replace("com.personalos/com.personalos.", "com.personalos/.")
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
-    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    tap(node)
     find("密码|password|用户名|邮箱|账号名", check_rendered=True)
     screenshot("iam")
     print(
