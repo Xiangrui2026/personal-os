@@ -21,11 +21,11 @@ export function useTaskSuggestions(waiting: Task[]) {
   const current =
     answer?.date === date && answer.version === version ? answer : undefined;
   const tasks = new Map(waiting.map((t) => [t.id, t]));
-  const picks =
-    current?.items.flatMap(({ id, reason }) => {
-      const task = tasks.get(id);
-      return task ? [{ task, reason }] : [];
-    }) ?? [];
+  const picks: { task: Task; reason: string }[] = [];
+  for (const { id, reason } of current?.items ?? []) {
+    const task = tasks.get(id);
+    if (task) picks.push({ task, reason });
+  }
   const active = !!current && picks.length > 0;
   async function request() {
     if (loading || busy) return;

@@ -180,8 +180,10 @@ export function Diary() {
             ? board.templates![topic]
             : "";
           const fresh = configured
-            .replaceAll("{{日期}}", date)
-            .replaceAll("{{星期}}", "星期" + weekday(date));
+            .split("{{日期}}")
+            .join(date)
+            .split("{{星期}}")
+            .join("星期" + weekday(date));
           const base = entry?.body ?? "";
           const writing = template?.name === topic;
           return (

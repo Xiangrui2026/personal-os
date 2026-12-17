@@ -1,3 +1,4 @@
+import { StartupBoundary } from "./Startup";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -81,7 +82,7 @@ function Brand() {
 }
 function Login({ reason }: { reason: string }) {
   return (
-    <div className="login">
+    <div className="login" data-os-ready="login">
       <section className="poster">
         <Brand />
         <div>
@@ -101,7 +102,14 @@ function Login({ reason }: { reason: string }) {
           <Brand />
           <h2>登录工作空间</h2>
           <p>使用你的 Maggot IAM 账号，在不同设备上继续今天的计划。</p>
-          {reason && <p className="error">{reason}</p>}
+          {reason && (
+            <p className="error">
+              {reason}{" "}
+              <button className="text-btn" onClick={() => location.reload()}>
+                重新连接
+              </button>
+            </p>
+          )}
           <a className="btn primary" href="/login">
             通过 IAM 登录 <ArrowRight />
           </a>
@@ -239,7 +247,12 @@ function App() {
       window.scrollTo(0, 0);
     };
     window.addEventListener("hashchange", onHash);
-    Promise.all([api<Snapshot>("board"), api<Settings>("settings")])
+    const initial = new AbortController();
+    const deadline = window.setTimeout(() => initial.abort(), 15000);
+    Promise.all([
+      api<Snapshot>("board", undefined, "GET", undefined, initial.signal),
+      api<Settings>("settings", undefined, "GET", undefined, initial.signal),
+    ])
       .then(([snap, cfg]) => {
         update(snap);
         setSettings(cfg);
@@ -250,10 +263,17 @@ function App() {
             ? location.search.includes("failed")
               ? "未能完成认证，请重试。"
               : ""
-            : e.message,
+            : initial.signal.aborted
+              ? "连接工作空间超时，请检查网络。"
+              : e.message,
         ),
-      );
-    return () => window.removeEventListener("hashchange", onHash);
+      )
+      .finally(() => window.clearTimeout(deadline));
+    return () => {
+      initial.abort();
+      window.clearTimeout(deadline);
+      window.removeEventListener("hashchange", onHash);
+    };
   }, []);
   useEffect(() => {
     if (!state) return;
@@ -322,7 +342,10 @@ function App() {
   }, [state?.account]);
   async function save(action: (b: Board) => void, message?: string) {
     if (!state || saving.current) return false;
-    const board = structuredClone(state.board);
+    const board: Board =
+      typeof structuredClone === "function"
+        ? structuredClone(state.board)
+        : JSON.parse(JSON.stringify(state.board));
     working(true);
     saving.current = true;
     try {
@@ -377,7 +400,10 @@ function App() {
         busy,
       }}
     >
-      <div className={"shell" + (menu ? " menu-open" : "")}>
+      <div
+        data-os-ready="workspace"
+        className={"shell" + (menu ? " menu-open" : "")}
+      >
         {menu && (
           <button
             className="shade"
@@ -480,4 +506,8 @@ window.osSummary = async (payload, progress) => {
     if (event.type === "delta") progress((count += event.text.length));
   });
 };
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <StartupBoundary>
+    <App />
+  </StartupBoundary>,
+);

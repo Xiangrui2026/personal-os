@@ -63,11 +63,13 @@ export async function api<T>(
   body?: unknown,
   method = body === undefined ? "GET" : "POST",
   live?: LiveHandler,
+  signal?: AbortSignal,
 ): Promise<T> {
   let res: Response;
   try {
     res = await fetch("/api/" + path, {
       method,
+      signal,
       headers: {
         "Content-Type": "application/json",
         "X-Personal-OS": account,

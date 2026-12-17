@@ -131,7 +131,22 @@ export type Dialog = {
   parent?: string;
   unscheduled?: boolean;
 };
-export const id = () => crypto.randomUUID();
+export function id(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
 export const day = (ms = Date.now()) =>
   new Date(ms + 28800000).toISOString().slice(0, 10);
 export const midnight = (date: string) => Date.parse(date + "T00:00:00+08:00");
