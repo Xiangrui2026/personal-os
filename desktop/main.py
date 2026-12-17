@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import vault
-from bridge import SITE, Bridge, WorkspacePage
+from bridge import SITE, Bridge, WorkspacePage, save_draft
 from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
@@ -37,7 +37,7 @@ def profile_for(directory, parent):
     profile.setPersistentCookiesPolicy(
         QWebEngineProfile.PersistentCookiesPolicy.AllowPersistentCookies
     )
-    profile.downloadRequested.connect(lambda item: item.cancel())
+    profile.downloadRequested.connect(save_draft)
     return profile
 
 
@@ -60,6 +60,7 @@ class Window(QMainWindow):
         self.view.setPage(self.page)
         self.bridge = Bridge(self.page)
         self.bridge.changed.connect(self.update_account)
+        self.page.file_warning.connect(self.toast)
         self.bridge.warning.connect(self.toast)
         self.bridge.progress.connect(self.toast)
         self.agenda = Agenda(self.calendar, self.capture)

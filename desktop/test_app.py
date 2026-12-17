@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import errno
 import json
 import os
 import sys
@@ -12,13 +14,14 @@ import unittest
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlparse
 
 import vault
-from bridge import SITE, same_origin
+from bridge import SITE, same_origin, save_draft
 from main import Window, profile_for
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt, QTimer, QUrl
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from widgets import STYLE, Dates, Preview, VaultDialog
 from workspace import Preferences
@@ -27,7 +30,14 @@ DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
 DAY = datetime.now(vault.ZONE).date().isoformat()
 
 
+PAPER_ID = "b" * 32
+PAPER = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
 class Fixture(SimpleHTTPRequestHandler):
+    received = b""
     logged_in = False
     summary_calls = 0
     account = "temporary"
@@ -60,6 +70,39 @@ class Fixture(SimpleHTTPRequestHandler):
                     "config": {"autoSort": False, "autoReview": False},
                 }
             )
+        if path == "/api/drafts":
+            doc = {
+                "id": PAPER_ID,
+                "mime": "image/png",
+                "created": 1797398400000,
+                "size": len(PAPER),
+                "pages": [
+                    {
+                        "page": 1,
+                        "version": 1,
+                        "markdown": None,
+                        "error": None,
+                        "ideas": [],
+                    }
+                ],
+            }
+            return self.respond(
+                {"date": DAY, "history": [], "drafts": [doc] if self.received else []}
+            )
+        if path in (
+            f"/api/drafts/{PAPER_ID}/original",
+            f"/api/drafts/{PAPER_ID}/pages/1",
+        ):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            if path.endswith("/original"):
+                self.send_header(
+                    "Content-Disposition", 'attachment; filename="draft.png"'
+                )
+            self.send_header("Content-Length", str(len(self.received)))
+            self.end_headers()
+            self.wfile.write(self.received)
+            return
         if path == "/api/board":
             data = {"account": self.account, "version": 1}
             if "since=1" not in self.path:
@@ -103,7 +146,15 @@ class Fixture(SimpleHTTPRequestHandler):
         return self.respond({}, 404)
 
     def do_POST(self):
-        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/api/drafts?date=" + DAY:
+            if not self.logged_in or self.headers.get("X-Personal-OS") != self.account:
+                return self.respond({}, 401)
+            type(self).received = raw
+            return self.respond(
+                {"id": PAPER_ID, "pages": 1, "date": DAY, "duplicate": False}, 201
+            )
+        data = json.loads(raw)
         if (
             self.path == "/api/summary"
             and self.logged_in
@@ -165,7 +216,15 @@ class DesktopTest(unittest.TestCase):
             try:
                 cls.temp.cleanup()
                 return
-            except PermissionError:
+            except OSError as exc:
+                # Chromium may still be finishing profile writes on Windows.
+                if exc.errno not in (
+                    errno.EACCES,
+                    errno.EPERM,
+                    errno.ENOTEMPTY,
+                    errno.EBUSY,
+                ):
+                    raise
                 cls.app.processEvents()
                 time.sleep(0.05)
         cls.temp.cleanup()
@@ -186,6 +245,102 @@ class DesktopTest(unittest.TestCase):
         self.win.page.runJavaScript(code, values.append)
         self.wait(lambda: len(values) > 0)
         return values[0]
+
+    def test_draft_picker_and_original_download(self):
+        self.addCleanup(setattr, Fixture, "logged_in", False)
+        self.addCleanup(setattr, Fixture, "received", b"")
+        Fixture.logged_in = True
+        self.win = win = Window(self.profile, self.store, self.home)
+        self.addCleanup(self.clean)
+        win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        win.show()
+        self.wait(win.bridge.usable)
+        mode = win.page.FileSelectionMode.FileSelectOpen
+        choose = win.page.chooseFiles
+        original = self.root / "test.png"
+        original.write_bytes(PAPER)
+        output = self.root / "保存原图.png"
+        with patch(
+            "bridge.QFileDialog.getOpenFileName", return_value=(str(original), "")
+        ) as prompt:
+            self.assertEqual(choose(mode, [], ["image/png"]), [])
+            self.js("location.hash='drafts'")
+            self.wait(win.page.draft_session)
+            self.wait(
+                lambda: self.js("!!document.querySelector('.drafts input[type=file]')")
+            )
+            self.assertEqual(choose(mode, [], ["text/html"]), [])
+            self.assertEqual(
+                choose(
+                    win.page.FileSelectionMode.FileSelectOpenMultiple, [], ["image/png"]
+                ),
+                [],
+            )
+            prompt.assert_not_called()
+            # Send a real click through Chromium so the MIME list, dialog and upload stay connected.
+            center = json.loads(
+                self.js("""(() => {
+                const el=document.querySelector('.drafts button.primary');
+                const r=el.getBoundingClientRect();
+                return JSON.stringify([r.x+r.width/2,r.y+r.height/2]);
+            })()""")
+            )
+            QTest.mouseClick(
+                win.view.focusProxy(),
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                QPoint(*map(int, center)),
+            )
+            self.wait(lambda: prompt.called)
+            self.wait(lambda: Fixture.received == PAPER)
+            prompt.assert_called_once()
+            oversize = self.root / "oversize.pdf"
+            with oversize.open("wb") as f:
+                f.truncate(16 * 1024 * 1024 + 1)
+            for selected in (
+                "",
+                str(self.root),
+                str(self.root / "prefs.ini"),
+                str(oversize),
+            ):
+                prompt.return_value = (selected, "")
+                self.assertEqual(choose(mode, [], ["application/pdf"]), [])
+        self.wait(lambda: self.js("!!document.querySelector('.drafts a[download]')"))
+        with patch(
+            "bridge.QFileDialog.getSaveFileName", return_value=(str(output), "")
+        ) as save:
+            item = Mock()
+            item.page.return_value = win.page
+            item.isSavePageDownload.return_value = False
+            item.mimeType.return_value = "image/png"
+            for source in [
+                SITE + "api/drafts/" + PAPER_ID + "/original",
+                self.home + "api/board",
+                self.home + "api/drafts/" + PAPER_ID + "/original?other",
+            ]:
+                item.url.return_value = QUrl(source)
+                save_draft(item)
+            self.assertEqual(item.cancel.call_count, 3)
+            save.assert_not_called()
+            self.js("document.querySelector('.drafts a[download]').click()")
+            self.wait(lambda: save.called)
+            self.wait(lambda: output.is_file() and output.stat().st_size == len(PAPER))
+            self.assertEqual(output.read_bytes(), PAPER)
+            save.assert_called_once()
+            item.url.return_value = QUrl(
+                self.home + "api/drafts/" + PAPER_ID + "/original"
+            )
+            save.return_value = (str(self.root / "unsafe.exe"), "")
+            save_draft(item)
+            item.accept.assert_not_called()
+        with patch(
+            "bridge.QFileDialog.getOpenFileName", return_value=(str(original), "")
+        ) as dialog:
+            dialog.side_effect = lambda *_: (win.bridge.lock() or str(original), "")
+            self.assertEqual(choose(mode, [], ["image/png"]), [])
+            dialog.assert_called_once()
+            self.assertEqual(choose(mode, [], ["image/png"]), [])
+            dialog.assert_called_once()
 
     def test_login_agenda_preview_archive_and_logout(self):
         self.win = Window(self.profile, self.store, self.home)

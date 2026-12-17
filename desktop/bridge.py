@@ -7,11 +7,14 @@ writable filesystem API enter the page. HTTP-only cookies stay in WebEngine.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWidgets import QFileDialog
 
 SITE = "https://os.shitpool.click/"
 IAM = "https://iam.shitpool.click/"
@@ -28,10 +31,23 @@ def same_origin(url: QUrl, origin: str) -> bool:
     )
 
 
+DRAFT_TYPES = {
+    "application/pdf": (".pdf",),
+    "image/jpeg": (".jpg", ".jpeg"),
+    "image/png": (".png",),
+    "image/webp": (".webp",),
+}
+DRAFT_EXTENSIONS = {ext for group in DRAFT_TYPES.values() for ext in group}
+DRAFT_ORIGINAL = re.compile(r"/api/drafts/([a-f0-9]{32})/original")
+
+
 class WorkspacePage(QWebEnginePage):
+    file_warning = Signal(str)
+
     def __init__(self, profile, parent, home=SITE):
         super().__init__(profile, parent)
         self.home = home
+        self.session = lambda: None
         for option in (
             "JavascriptCanOpenWindows",
             "LocalContentCanAccessRemoteUrls",
@@ -49,7 +65,42 @@ class WorkspacePage(QWebEnginePage):
     def createWindow(self, window_type):
         return None
 
+    def draft_session(self):
+        if self.is_workspace() and self.url().fragment() == "drafts":
+            return self.session()
+        return None
+
     def chooseFiles(self, mode, old_files, accepted_mime_types):
+        session = self.draft_session()
+        if (
+            not session
+            or mode != self.FileSelectionMode.FileSelectOpen
+            or not accepted_mime_types
+            or set(accepted_mime_types).difference(DRAFT_TYPES, DRAFT_EXTENSIONS)
+        ):
+            return []
+        # Do not accept a filename or initial directory supplied by web content.
+        selected, _ = QFileDialog.getOpenFileName(
+            self.parent(),
+            "选择一份草稿纸",
+            "",
+            "草稿纸 (*.pdf *.jpg *.jpeg *.png *.webp)",
+        )
+        if not selected or self.draft_session() != session:
+            return []
+        path = Path(selected)
+        try:
+            if (
+                path.is_absolute()
+                and path.suffix.lower() in DRAFT_EXTENSIONS
+                and not path.is_symlink()
+                and path.is_file()
+                and 0 < path.stat().st_size <= 16 * 1024 * 1024
+            ):
+                return [str(path)]
+        except OSError:
+            pass
+        self.file_warning.emit("请选择 16 MiB 以内的 PDF、JPEG、PNG 或 WebP 文件。")
         return []
 
     def javaScriptConsoleMessage(self, level, message, line_number, source_id):
@@ -58,6 +109,45 @@ class WorkspacePage(QWebEnginePage):
 
     def is_workspace(self):
         return same_origin(self.url(), self.home) and self.url().path() == "/"
+
+
+def save_draft(item):
+    """Require a deliberate save from the authenticated workspace's original-file link."""
+    page, url = item.page(), item.url()
+    session = page.draft_session() if isinstance(page, WorkspacePage) else None
+    found = DRAFT_ORIGINAL.fullmatch(url.path())
+    suffixes = DRAFT_TYPES.get(item.mimeType())
+    if (
+        not session
+        or item.isSavePageDownload()
+        or not same_origin(url, page.home)
+        or url.hasQuery()
+        or url.hasFragment()
+        or not found
+        or not suffixes
+    ):
+        item.cancel()
+        return
+    selected, _ = QFileDialog.getSaveFileName(
+        page.parent(),
+        "保存草稿原文件",
+        f"draft-{found[1][:8]}{suffixes[0]}",
+        "草稿原件 (" + " ".join("*" + ext for ext in suffixes) + ")",
+    )
+    path = Path(selected)
+    if (
+        not selected
+        or page.draft_session() != session
+        or not path.is_absolute()
+        or path.suffix.lower() not in suffixes
+        or path.is_symlink()
+        or ":" in path.name
+    ):
+        item.cancel()
+        return
+    item.setDownloadDirectory(str(path.parent))
+    item.setDownloadFileName(path.name)
+    item.accept()
 
 
 # Execute only these fixed operations. All variable values enter as encoded JSON.
@@ -113,6 +203,9 @@ class Bridge(QObject):
     def __init__(self, page):
         super().__init__(page)
         self.page = page
+        page.session = lambda: (
+            (self.account, self.generation) if self.usable() else None
+        )
         self.account = ""
         self.latest = None
         self.generation = 0
