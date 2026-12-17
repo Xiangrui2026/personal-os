@@ -1,9 +1,19 @@
 // Keep the bridge narrow. Nothing from the IAM page enters the app widget.
 const site = "https://os.shitpool.click/";
 const iam = "https://iam.shitpool.click/";
+// WebMessageListener sends an origin, while the legacy bridge sends a full URL.
+// Match the exact origin or a slash-delimited path, never a host prefix.
+function fromWorkspace(url) {
+  return (
+    typeof url === "string" &&
+    (url === site.slice(0, -1) || url.startsWith(site))
+  );
+}
 function allowed(url) {
   return (
-    typeof url === "string" && (url.startsWith(site) || url.startsWith(iam))
+    fromWorkspace(url) ||
+    (typeof url === "string" &&
+      (url === iam.slice(0, -1) || url.startsWith(iam)))
   );
 }
 
@@ -24,7 +34,7 @@ const probe = `
 
 function message(event) {
   if (
-    !event.url?.startsWith(site) ||
+    !fromWorkspace(event.url) ||
     typeof event.data !== "string" ||
     event.data.length >= 65536
   )

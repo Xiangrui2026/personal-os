@@ -87,4 +87,4 @@ jobs:
           gh release create "android-v0.1.${GITHUB_RUN_NUMBER}" PersonalOS.apk PersonalOS.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Personal OS · Android 0.1.${GITHUB_RUN_NUMBER}" \
-            --notes "Android 7.0 及以上。下载 PersonalOS.apk 覆盖安装。新增启动状态和超时恢复，重试使用兼容渲染模式。建议保持系统 WebView 已更新。"
+            --notes "Android 7.0 及以上。下载 PersonalOS.apk 覆盖安装。修复部分系统内核已加载却仍提示超时的问题。可在自己的手机上保持登录 90 天，首次需通过 IAM 认证。"

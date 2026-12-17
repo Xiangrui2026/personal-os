@@ -59,7 +59,7 @@ export function Recovery({ issue, version, retry }) {
 }
 const styles = StyleSheet.create({
   layer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: "#f6f8fc",

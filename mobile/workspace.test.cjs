@@ -60,3 +60,24 @@ test("ready waits for the workbench, a blank document reports failure and IAM is
   assert.deepEqual(load(Infinity), ["pos:boot:failed"]);
   assert.deepEqual(load(0, iam), []);
 });
+test("Android WebMessageListener sends a bare origin without a trailing slash", () => {
+  const origin = site.slice(0, -1),
+    data = "pos:boot:ready";
+  for (const url of [origin, site, site + "#daily"]) {
+    assert.equal(message({ url, data })?.type, "ready");
+    assert.equal(message({ url, data: "null" })?.type, "snapshot");
+  }
+  for (const url of [
+    undefined,
+    null,
+    5,
+    iam.slice(0, -1),
+    origin + ".invalid/",
+    origin + "@example.org/",
+    origin + ":8443/",
+    "http://os.shitpool.click/",
+  ]) {
+    assert.equal(message({ url, data }), null);
+    assert.equal(message({ url, data: "null" }), null);
+  }
+});

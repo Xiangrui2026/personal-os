@@ -11,7 +11,7 @@
 
 ## 已确认的证据
 
-- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 线上发布分支已更新到 `7664d78`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
+- [仓库](https://github.com/Xiangrui2026/personal-os) 主分支 main，CI 通过后将运行产物推到 production。服务器按两分钟周期拉取并健康检查。[线上服务](https://os.shitpool.click) 发布分支已更新到 `b566b2a`。首页与健康检查成功，IAM 未登录业务 API 受保护。[状态页](https://status.shitpool.click) 已登记。
 - 计划与打卡共用逐日状态，固定任务每 10 秒检查启停。已覆盖时间分析、Markdown 公式、逐主题日记模板、全部业务记录的五类复盘。北京时间 22 点后生成日报，跨日按输入指纹核对补记，周期复盘参考日报和原始材料。主提示词在 `src/prompts/daily.md`。
 - Android 保持登录默认 90 天，可取消，可从设置撤销。首次仍通过 IAM 验证。网页和 Windows 在 IAM 勾选信任设备最长 5 天，否则 30 分钟。令牌隔离、撤销、到期和 CLI 工作流均已测试。模拟 AI 通过。生产凭据只留在服务环境。
 - [已签名 Android 0.1.6](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.6) 已验证 v2、v3 签名和四种 ABI。[Android 11 和 15 云端验收](https://github.com/Xiangrui2026/personal-os/actions/runs/50006122605)通过离线重试、后台恢复、启动、组件注册与 IAM 表单检查。
@@ -19,7 +19,7 @@
 - 待安排任务可不填任何日期。日历可鼠标拖放、触摸拖动或点按、撤销、移除排期，CLI 支持 `unscheduled`。本地 17 项 Rust、4 项 CLI、20 项浏览器测试通过，含取消触摸、刷新、保留截止日以及重要性标记与清除。任务重要性进入四象限和复盘材料，CLI 支持 `--importance`。
 - 日历按日期、重要性和已排负荷推荐 1 到 3 项。支持逐条、整批加入及撤销。账户隔离、模型异常降级、不改动原始日程均已验证。
 - 所有服务商调用统一为流式。SSE 分片、断流、旧报告保护和 Qt 总结已通过模拟服务测试。
-- 已复现缺少 `Object.hasOwn` 时首屏报错。共享工作台降低构建目标并补足旧内核缺失的接口，增加启动超时、脚本缺失提示与恢复入口。
+- 已复现旧内核缺少 `Object.hasOwn` 时首屏报错。`b566b2a` 已发布 Android 0.1.7，长期登录通过服务器重启、撤销、过期和跨用户测试。Android 15 的冷启动检查复现超时。原生消息校验现兼容站点根域名和完整 URL 两种回传格式。
 
 ## 未决问题
 
@@ -27,4 +27,4 @@
 
 ## 下一步
 
-发布并核验手机长期登录，落实独立触控布局与四格常显的今日页。实现仅上传草稿的 AccessToken、iPad 快捷指令文件接口、按日多模态识别、剪图、Idea 与每日及周期复盘联动。
+复测 Android 两版模拟器、90 天登录选项和冷启动。发布四象限独立触控布局。实现仅上传草稿的 AccessToken、iPad 快捷指令文件接口、按日多模态识别、剪图、Idea 与每日及周期复盘联动。
