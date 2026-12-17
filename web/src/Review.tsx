@@ -1,3 +1,4 @@
+import { Devices } from "./Devices";
 import { useReviewStream } from "./ReviewStream";
 import { Tokens } from "./Tokens";
 import { useEffect, useState } from "react";
@@ -565,6 +566,7 @@ export function Preferences() {
           )}
         </div>
       </form>
+      <Devices />
       <Tokens />
     </>
   );

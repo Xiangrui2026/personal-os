@@ -1,16 +1,19 @@
 use crate::secrets::{seal, unseal};
 use crate::{App, Status};
 use axum::{
-    extract::{FromRequestParts, Query, State},
+    Json,
+    extract::{FromRequestParts, Path, Query, State},
     http::{HeaderMap, header, request::Parts},
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
+const DEVICE_DURATION: i64 = 90 * 86400;
 const CLIENT: &str = "personal-os";
 const ISSUER: &str = "https://iam.shitpool.click/identity/realms/maggot-iam";
 const CALLBACK: &str = "https://os.shitpool.click/callback";
@@ -26,6 +29,7 @@ struct Flow {
     until: i64,
     state: String,
     verifier: String,
+    remember_android: bool,
 }
 #[derive(Clone, Deserialize, serde::Serialize)]
 pub struct User {
@@ -61,15 +65,38 @@ fn set(r: &mut Response, key: &str, value: &str, seconds: i64) {
             .unwrap(),
     );
 }
-pub async fn login(State(s): State<App>) -> Result<Response, Status> {
+#[derive(Deserialize)]
+pub struct Login {
+    device: Option<String>,
+}
+
+pub async fn login(
+    State(s): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<Login>,
+) -> Result<Response, Status> {
+    // The app marker only selects the consent flow. It never proves identity.
+    let android = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split_ascii_whitespace()
+                .any(|part| part == "PersonalOS-Android")
+        });
+    let remember_android = android
+        && query.device.as_deref() == Some("android")
+        && headers
+            .get("sec-fetch-site")
+            .is_none_or(|v| v == "same-origin");
     let id = random();
     let flow = Flow {
         until: now() + 300,
         state: random(),
         verifier: random(),
+        remember_android,
     };
     let challenge = B64.encode(Sha256::digest(flow.verifier.as_bytes()));
-    let url = reqwest::Url::parse_with_params(
+    let mut url = reqwest::Url::parse_with_params(
         &format!("{ISSUER}/protocol/openid-connect/auth"),
         &[
             ("client_id", CLIENT),
@@ -82,6 +109,10 @@ pub async fn login(State(s): State<App>) -> Result<Response, Status> {
         ],
     )
     .unwrap();
+    // Do not silently turn an existing SSO cookie into a long-lived grant.
+    if android {
+        url.query_pairs_mut().append_pair("prompt", "login");
+    }
     let mut db = s.auth.lock().await;
     db.flows.retain(|_, f| f.until > now());
 
@@ -183,12 +214,61 @@ pub async fn callback(State(s): State<App>, h: HeaderMap, Query(q): Query<Callba
     };
     let id = random();
     let mut r = Redirect::to("/").into_response();
-    if forget(&s, &cookie(&h, SID)).is_err() || store(&s, &id, &session, true).is_err() {
+    if forget(&s, &cookie(&h, SID)).is_err()
+        || issue_session(&s, &id, session, f.remember_android, &mut r).is_err()
+    {
         return failed();
     }
-    set(&mut r, SID, &id, session.until - now());
     set(&mut r, FLOW, "", 0);
     r
+}
+
+// A device grant is local to Personal OS. Never retain an expired IAM
+// credential, extend an IAM refresh token or issue a device grant on renewal.
+fn issue_session(
+    s: &App,
+    id: &str,
+    mut session: Session,
+    remember: bool,
+    r: &mut Response,
+) -> Result<(), Status> {
+    let issued = now();
+    if remember {
+        session.until = issued + DEVICE_DURATION;
+        session.renew = session.until;
+        session.refresh.clear();
+    }
+    persist(s, id, &session, true, remember.then_some(issued))?;
+    set(r, SID, id, session.until - issued);
+    Ok(())
+}
+
+pub async fn devices(
+    State(s): State<App>,
+    user: User,
+    h: HeaderMap,
+) -> Result<Json<Vec<Value>>, Status> {
+    let current = digest(&cookie(&h, SID));
+    Ok(Json(s.db.run(|c|{
+        let mut q=c.prepare("SELECT g.id,g.issued,s.expires,s.id=? FROM mobile_grants g JOIN sessions s ON s.id=g.session_key WHERE owner=? AND s.expires>? ORDER BY g.issued DESC")?;
+        q.query_map(params![current,user.sub,now()], |row|Ok(json!({
+            "id":row.get::<_,String>(0)?, "created":row.get::<_,i64>(1)?*1000,
+            "expires":row.get::<_,i64>(2)?*1000, "current":row.get::<_,bool>(3)?
+        })))?.collect()
+    })?))
+}
+
+pub async fn revoke_device(
+    State(s): State<App>,
+    user: User,
+    Path(id): Path<String>,
+) -> Result<Status, Status> {
+    let n=s.db.run(|c|c.execute("DELETE FROM sessions WHERE id=(SELECT session_key FROM mobile_grants WHERE id=? AND owner=?)",params![id,user.sub]))?;
+    if n == 0 {
+        Err(Status::NOT_FOUND)
+    } else {
+        Ok(Status::NO_CONTENT)
+    }
 }
 
 fn digest(id: &str) -> String {
@@ -204,15 +284,33 @@ fn forget(s: &App, id: &str) -> Result<(), Status> {
     Ok(())
 }
 fn store(s: &App, id: &str, session: &Session, create: bool) -> Result<(), Status> {
+    persist(s, id, session, create, None)
+}
+fn persist(
+    s: &App,
+    id: &str,
+    session: &Session,
+    create: bool,
+    device: Option<i64>,
+) -> Result<(), Status> {
     let key = digest(id);
     let raw = serde_json::to_string(session).map_err(|_| Status::INTERNAL_SERVER_ERROR)?;
     let encrypted = seal(&s.master, &key, &raw)?;
     let rows = s.db.run(|c| {
         if create {
-            c.execute(
+            let tx = c.unchecked_transaction()?;
+            let n = tx.execute(
                 "INSERT INTO sessions VALUES(?,?,?)",
                 params![key, session.until, encrypted],
-            )
+            )?;
+            if let Some(issued) = device {
+                tx.execute(
+                    "INSERT INTO mobile_grants VALUES(?,?,?,?)",
+                    params![random(), session.user.sub, key, issued],
+                )?;
+            }
+            tx.commit()?;
+            Ok(n)
         } else {
             c.execute(
                 "UPDATE sessions SET expires=?,sealed=? WHERE id=?",
@@ -277,10 +375,11 @@ impl FromRequestParts<App> for User {
         {
             return Err(Status::UNAUTHORIZED);
         }
-        if session.until <= now() {
+        let time = now();
+        if session.until <= time {
             return Err(Status::UNAUTHORIZED);
         }
-        if session.renew <= now() {
+        if session.renew <= time {
             let mut next = exchange(
                 s,
                 &[
@@ -310,6 +409,147 @@ pub async fn logout(State(s): State<App>, _user: User, h: HeaderMap) -> Response
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn android_grants_require_interactive_auth_and_first_party_consent() {
+        let app = crate::service(true, ":memory:").unwrap();
+        for (ua, device, site, want) in [
+            ("WebView PersonalOS-Android", "android", "same-origin", true),
+            ("WebView PersonalOS-Android", "", "same-origin", false),
+            ("WebView PersonalOS-Android", "android", "cross-site", false),
+            ("Chrome", "android", "same-origin", false),
+        ] {
+            let response = crate::router(app.clone())
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/login?device={device}"))
+                        .header("user-agent", ua)
+                        .header("sec-fetch-site", site)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), Status::SEE_OTHER);
+            assert_eq!(
+                response.headers()[header::LOCATION]
+                    .to_str()
+                    .unwrap()
+                    .contains("prompt=login"),
+                ua.contains("PersonalOS-Android")
+            );
+            let id = response.headers()[header::SET_COOKIE]
+                .to_str()
+                .unwrap()
+                .split_once('=')
+                .unwrap()
+                .1
+                .split(';')
+                .next()
+                .unwrap();
+            assert_eq!(app.auth.lock().await.flows[id].remember_android, want);
+        }
+    }
+
+    #[tokio::test]
+    async fn mobile_login_survives_restart_then_expires_or_is_revoked_only_by_owner() {
+        let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));
+        let path = file.to_str().unwrap();
+        let app = crate::service(true, path).unwrap();
+        let alice = User {
+            sub: "alice".into(),
+            name: "alice".into(),
+        };
+        let other = User {
+            sub: "other".into(),
+            name: "other".into(),
+        };
+        let id = random();
+        let mut r = Status::OK.into_response();
+        issue_session(
+            &app,
+            &id,
+            Session {
+                user: alice.clone(),
+                until: now() + 1800,
+                renew: now() + 1800,
+                refresh: "sample-secret".into(),
+            },
+            true,
+            &mut r,
+        )
+        .unwrap();
+        let cookie = r.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.ends_with("Secure; HttpOnly; SameSite=Lax; Max-Age=7776000"));
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        drop(app);
+        let mut app = crate::service(true, path).unwrap();
+        std::sync::Arc::get_mut(&mut app).unwrap().demo = false;
+        let device = restore(&app, &id).unwrap();
+        assert!(device.until > now() + 89 * 86400 && device.refresh.is_empty());
+        let grants = devices(State(app.clone()), alice.clone(), headers.clone())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(grants.len(), 1);
+        assert_eq!(grants[0]["current"], true);
+        let public = grants[0]["id"].as_str().unwrap().to_owned();
+        assert_ne!(id, public);
+        assert!(
+            devices(State(app.clone()), other.clone(), headers.clone())
+                .await
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        assert_eq!(
+            revoke_device(State(app.clone()), other, Path(public.clone())).await,
+            Err(Status::NOT_FOUND)
+        );
+        let call = || {
+            crate::router(app.clone()).oneshot(
+                Request::builder()
+                    .uri("/api/board")
+                    .header(header::COOKIE, &headers[header::COOKIE])
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        assert_eq!(call().await.unwrap().status(), Status::OK);
+        assert_eq!(
+            revoke_device(State(app.clone()), alice.clone(), Path(public)).await,
+            Ok(Status::NO_CONTENT)
+        );
+        assert_eq!(call().await.unwrap().status(), Status::UNAUTHORIZED);
+        assert_eq!(store(&app, &id, &device, false), Err(Status::UNAUTHORIZED));
+        let expired = Session {
+            user: alice.clone(),
+            until: now() - 1,
+            renew: device.until,
+            refresh: String::new(),
+        };
+        store(&app, &id, &expired, true).unwrap();
+        assert_eq!(call().await.unwrap().status(), Status::UNAUTHORIZED);
+        forget(&app, &id).unwrap();
+        issue_session(&app, &id, device, true, &mut r).unwrap();
+        logout(State(app.clone()), alice.clone(), headers.clone()).await;
+        assert!(restore(&app, &id).is_err());
+        assert!(
+            devices(State(app.clone()), alice, headers)
+                .await
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        drop(app);
+        std::fs::remove_file(file).unwrap();
+    }
     #[tokio::test]
     async fn trusted_sessions_survive_restart_and_logout_revokes() {
         let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));

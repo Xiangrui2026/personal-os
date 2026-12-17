@@ -62,3 +62,53 @@ test("a stalled initial request times out and allows a retry", async ({
   await page.getByRole("button", { name: "重新连接" }).click();
   await expect(page.locator("[data-os-ready=workspace]")).toBeVisible();
 });
+
+test.describe("trusted Android", () => {
+  test.use({
+    userAgent: "Android WebView PersonalOS-Android",
+    viewport: { width: 375, height: 780 },
+  });
+  test("login consent and opt-out target different IAM flows", async ({
+    page,
+  }) => {
+    await page.route("**/api/board", (r) => r.fulfill({ status: 401 }));
+    await page.goto("/");
+    const login = page.getByRole("link", { name: "通过 IAM 登录" });
+    const consent = page.getByRole("checkbox", { name: /保持登录 90 天/ });
+    await expect(consent).toBeChecked();
+    await expect(login).toHaveAttribute("href", "/login?device=android");
+    await consent.uncheck();
+    await expect(login).toHaveAttribute("href", "/login");
+  });
+  test("another device can be signed out without closing the current session", async ({
+    page,
+  }) => {
+    let revoked = false;
+    await page.route("**/api/devices", (r) =>
+      r.fulfill({
+        json: revoked
+          ? []
+          : [
+              {
+                id: "test-device",
+                created: Date.now(),
+                expires: Date.now() + 86400000,
+                current: false,
+              },
+            ],
+      }),
+    );
+    await page.route("**/api/devices/test-device", (r) => {
+      revoked = r.request().method() === "DELETE";
+      return r.fulfill({ status: 204 });
+    });
+    await page.goto("/#settings");
+    page.once("dialog", (d) => d.accept());
+    await page
+      .getByLabel("已登录的手机")
+      .getByRole("button", { name: "撤销" })
+      .click();
+    await expect(page.getByText("目前没有长期登录的手机")).toBeVisible();
+    expect(revoked).toBe(true);
+  });
+});

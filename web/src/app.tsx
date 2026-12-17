@@ -81,6 +81,10 @@ function Brand() {
   );
 }
 function Login({ reason }: { reason: string }) {
+  const android = navigator.userAgent
+    .split(/\s+/)
+    .includes("PersonalOS-Android");
+  const [remember, setRemember] = useState(android);
   return (
     <div className="login" data-os-ready="login">
       <section className="poster">
@@ -110,11 +114,26 @@ function Login({ reason }: { reason: string }) {
               </button>
             </p>
           )}
-          <a className="btn primary" href="/login">
+          {android && (
+            <label className="keep-login">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.currentTarget.checked)}
+              />
+              在这台手机上保持登录 90 天
+            </label>
+          )}
+          <a
+            className="btn primary"
+            href={android && remember ? "/login?device=android" : "/login"}
+          >
             通过 IAM 登录 <ArrowRight />
           </a>
           <small>
-            在自己的设备上，登录时可勾选「信任此设备」保持登录 5 天。
+            {android && remember
+              ? "仅在自己的手机上使用。可随时在「设置 → 已登录的手机」撤销。"
+              : "在自己的设备上，登录时可勾选「信任此设备」保持登录 5 天。"}
           </small>
         </div>
       </section>

@@ -101,6 +101,8 @@ fn router(s: App) -> Router {
         .route("/api/tokens", get(tokens::list).post(tokens::issue))
         .route("/api/tokens/{id}", delete(tokens::revoke))
         .route("/api/logout", post(auth::logout))
+        .route("/api/devices", get(auth::devices))
+        .route("/api/devices/{id}", delete(auth::revoke_device))
         .route("/api/board", get(db::load).put(db::save))
         .route("/api/settings", get(ai::settings).put(ai::update))
         .route("/api/classify", post(ai::sort))

@@ -1847,3 +1847,33 @@ form label.tick-option {
 .token-row button {
   flex-shrink: 0;
 }
+.keep-login {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 16px 0 -16px;
+  font-size: 14px;
+  gap: 10px;
+}
+.keep-login input {
+  width: 19px;
+  height: 19px;
+  accent-color: var(--blue);
+}
+.device-grant {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+}
+.device-grant > div {
+  flex: 1;
+}
+.device-grant button {
+  min-height: 44px;
+}
+.device-grant small {
+  display: block;
+  margin-top: 4px;
+}

@@ -50,6 +50,7 @@ function Workspace({ retry, software }) {
         <WebView
           ref={web}
           source={source}
+          applicationNameForUserAgent="PersonalOS-Android"
           style={{ flex: 1, backgroundColor: "#fff" }}
           originWhitelist={["*"]}
           onShouldStartLoadWithRequest={(r) => allowed(r.url)}
