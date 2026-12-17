@@ -16,6 +16,7 @@ impl Db {
         let c = Connection::open(path)?;
         c.execute_batch("PRAGMA journal_mode=WAL;
  PRAGMA busy_timeout=3000;
+ PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS tokens (id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, can_write INTEGER NOT NULL, digest BLOB UNIQUE NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS tokens_by_owner ON tokens(owner,expires);
  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, sealed BLOB NOT NULL);
@@ -29,6 +30,17 @@ impl Db {
  CREATE TABLE IF NOT EXISTS report_inputs (owner TEXT, period TEXT, fingerprint TEXT NOT NULL, PRIMARY KEY(owner,period));
  CREATE TABLE IF NOT EXISTS checkpoint (owner TEXT,kind TEXT,day TEXT NOT NULL,PRIMARY KEY(owner,kind));
  CREATE TABLE IF NOT EXISTS cache(owner TEXT,kind TEXT,signature TEXT,value TEXT NOT NULL,PRIMARY KEY(owner,kind));")?;
+        if !c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tokens') WHERE name='upload_only')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            c.execute(
+                "ALTER TABLE tokens ADD COLUMN upload_only INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        c.execute_batch(include_str!("drafts/schema.sql"))?;
         Ok(Db(Mutex::new(c)))
     }
     pub fn run<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {

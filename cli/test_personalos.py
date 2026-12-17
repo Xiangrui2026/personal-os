@@ -1,5 +1,6 @@
 """Run against the debug Rust server with a temporary, isolated store."""
 
+import base64
 import contextlib
 import io
 import json
@@ -57,10 +58,12 @@ class Contract(unittest.TestCase):
         else:
             raise RuntimeError("Timed out starting local service.")
 
-        def issue(write):
+        def issue(write, upload=False):
             req = urllib.request.Request(
                 cli.API + "tokens",
-                data=json.dumps({"label": "test", "days": 1, "write": write}).encode(),
+                data=json.dumps(
+                    {"label": "test", "days": 1, "write": write, "uploadOnly": upload}
+                ).encode(),
                 headers={
                     "Origin": ORIGIN,
                     "Content-Type": "application/json",
@@ -72,7 +75,32 @@ class Contract(unittest.TestCase):
 
         cls.client = cli.Client(issue(True))
         cls.reader = cli.Client(issue(False))
+        cls.uploader = cli.Client(issue(False, True))
         cls.parse = cli.parser()
+
+    def test_upload_does_not_need_board_access(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder) / "scratch.png"
+            page.write_bytes(
+                base64.b64decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                )
+            )
+            args = self.parse.parse_args(["upload", str(page), "--date", "2024-03-01"])
+            first = cli.run(self.uploader, args)
+            self.assertFalse(first["duplicate"])
+            self.assertEqual(first["date"], "2024-03-01")
+            self.assertEqual(first["pages"], 1)
+            self.assertTrue(cli.run(self.uploader, args)["duplicate"])
+            with self.assertRaises(cli.Problem) as error:
+                cli.run(self.uploader, self.parse.parse_args(["board"]))
+            self.assertEqual(error.exception.status, 403)
+            with self.assertRaises(cli.Problem) as error:
+                cli.run(self.reader, args)
+            self.assertEqual(error.exception.status, 403)
+            page.write_bytes(b"")
+            with self.assertRaises(cli.Problem):
+                cli.run(self.uploader, args)
 
     def execute(self, *argv):
         return cli.run(self.client, self.parse.parse_args(argv))

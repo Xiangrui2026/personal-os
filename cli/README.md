@@ -13,7 +13,7 @@ python cli/personalos.py daily --date 2026-12-16
 Remove-Item Env:PERSONAL_OS_TOKEN
 ```
 
-只读可以查看完整个人工作台、日记和复盘。读写可修改包括任务、日记在内的整个工作台。两者都不能直接调用 AI 接口、取回 API Key、修改服务商或管理令牌。若开启自动复盘，写入的记录也会进入自动分析。撤销立即生效。服务端仅存令牌摘要。
+只读可以查看完整个人工作台、日记和复盘。读写可修改包括任务、日记在内的整个工作台。另有「仅上传草稿」令牌，可在 iPad 快捷指令或 CLI 上传草稿，不开放任何读取权限。读写令牌也能上传。以上令牌均不能直接调用 AI 接口、取回 API Key、修改服务商或管理令牌。若开启自动复盘，写入的记录也会进入自动分析。撤销立即生效。服务端仅存令牌摘要。
 
 ## 常用操作
 
@@ -24,6 +24,8 @@ $goal = personalos add-goal "读完教材" --body "每周做一次习题" | Conv
 $group = personalos add-group "第一章" --goal $goal.id | ConvertFrom-Json
 $task = personalos add-task "阅读" --group $group.id --deadline 2027-01-31 --daily --check-in --time 09:00 --stop 09:30 --through 2027-01-31 | ConvertFrom-Json
 personalos today
+personalos upload "当天的草稿.pdf"
+personalos upload "补记.png" --date 2026-12-16
 personalos schedule $task.id --date 2027-01-08 --time 10:00 --stop 10:30
 personalos rank $task.id 2
 personalos done $task.id

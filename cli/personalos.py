@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 API = "https://os.shitpool.click/api/"
 ZONE = timezone(timedelta(hours=8))
@@ -40,22 +41,31 @@ class Client:
         self._http = urllib.request.build_opener(NoRedirect)
 
     def call(self, path: str, data=None):
+        file_upload = isinstance(data, bytes)
         body = (
-            json.dumps(data, ensure_ascii=False).encode() if data is not None else None
+            data
+            if file_upload
+            else (
+                json.dumps(data, ensure_ascii=False).encode()
+                if data is not None
+                else None
+            )
         )
         req = urllib.request.Request(
             API + path,
             data=body,
-            method="PUT" if body is not None else "GET",
+            method="POST" if file_upload else "PUT" if body is not None else "GET",
             headers={
                 "Authorization": "Bearer " + self._token,
                 "Accept": "application/json",
-                "Content-Type": "application/json",
+                "Content-Type": "application/octet-stream"
+                if file_upload
+                else "application/json",
                 "User-Agent": "PersonalOS-CLI/1",
             },
         )
         try:
-            with self._http.open(req, timeout=30) as response:
+            with self._http.open(req, timeout=180 if file_upload else 30) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             # HTTPError also owns the response stream. Close it before reporting JSON.
@@ -65,15 +75,22 @@ class Client:
                 403: "This operation is outside the token's permissions.",
                 406: "Fixed time windows overlap or have an invalid range.",
                 409: "Board has changed. Read it again before retrying.",
-                413: "The workspace exceeds the server size limit.",
-                422: "The server rejected invalid workspace data.",
+                413: "The request exceeds the server size limit.",
+                415: "Upload a PDF, JPEG, PNG or WebP file.",
+                422: "This file cannot be read or has more than 12 pages."
+                if file_upload
+                else "The server rejected invalid workspace data.",
+                429: "Another request is in progress. Try again shortly.",
+                507: "The daily page or storage limit was reached.",
             }
             raise Problem(
                 messages.get(exc.code, "Request rejected."), exc.code
             ) from None
         except (OSError, ValueError) as exc:
             raise Problem(
-                "Unable to confirm the result. Check the network and read the board before retrying."
+                "Unable to confirm upload. Resending the same file for the same day is safe."
+                if file_upload
+                else "Unable to confirm the result. Check the network and read the board before retrying."
             ) from exc
 
 
@@ -345,6 +362,9 @@ def parser():
             cmd.add_argument("--stop", type=hm, help="HH:MM, enables automatic timing")
         return cmd
 
+    command(
+        "upload", "Upload a scratch page or PDF for review", dated=True
+    ).add_argument("file", type=Path)
     for name in READ:
         command(name, "Read " + name)
     command("today", "Read agenda, daily completion and running timer", dated=True)
@@ -408,6 +428,18 @@ def parser():
 def run(client, args):
     cmd = args.command
     day = getattr(args, "date", None) or today()
+    if cmd == "upload":
+        limit = 16 * 1024 * 1024
+        try:
+            if not args.file.is_file():
+                raise Problem("Choose a regular file to upload.")
+            with args.file.open("rb") as source:
+                body = source.read(limit + 1)
+        except OSError:
+            raise Problem("Cannot read the selected file.") from None
+        if not body or len(body) > limit:
+            raise Problem("Choose a nonempty file no larger than 16 MiB.")
+        return client.call("drafts?date=" + day, body)
     if cmd == "daily":
         return client.call("daily?date=" + day)
     if cmd == "reviews":

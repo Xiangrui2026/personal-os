@@ -15,6 +15,8 @@ function failure(status: number) {
     409: "另一台设备已修改内容，请核对最新数据后重试",
     412: "请先在 AI 设置中填写 API Key",
     413: "内容过长，请分段保存",
+    415: "暂时只支持 PDF、JPEG、PNG 和 WebP",
+    507: "草稿页数或存储空间已满，请先清理不再需要的文件",
     422: "数据不完整，或没有可用内容",
     429: "请求过于频繁，请稍后再试",
     502: "服务商未返回有效结果，请检查 API Key、模型与地址",
@@ -67,15 +69,16 @@ export async function api<T>(
 ): Promise<T> {
   let res: Response;
   try {
+    const file = body instanceof Blob;
     res = await fetch("/api/" + path, {
       method,
       signal,
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": file ? "application/octet-stream" : "application/json",
         "X-Personal-OS": account,
         ...(live ? { Accept: "text/event-stream" } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: file ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "无法连接服务器，请检查网络后重试");

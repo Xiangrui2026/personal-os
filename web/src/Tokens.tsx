@@ -4,7 +4,13 @@ import { api } from "./api";
 import { day, clock } from "./model";
 import { useOS } from "./ui";
 
-type Token = { id: string; label: string; write: boolean; expires: number };
+type Token = {
+  id: string;
+  label: string;
+  write: boolean;
+  uploadOnly: boolean;
+  expires: number;
+};
 
 export function Tokens() {
   const { notice } = useOS();
@@ -30,6 +36,7 @@ export function Tokens() {
       const result = await api<{ id: string; token: string }>("tokens", {
         label: String(fields.get("label")).trim(),
         write: fields.get("scope") === "write",
+        uploadOnly: fields.get("scope") === "upload",
         days: Number(fields.get("days")),
       });
       show(result);
@@ -44,7 +51,9 @@ export function Tokens() {
   async function revoke(item: Token) {
     if (
       !confirm(
-        "确定撤销「" + item.label + "」？使用它的 CLI 会立即失去访问权限。",
+        "确定撤销「" +
+          item.label +
+          "」？使用此令牌的设备或助手将立即失去权限。",
       )
     )
       return;
@@ -62,13 +71,23 @@ export function Tokens() {
   }
   return (
     <section className="panel wide token-panel fields" aria-label="访问令牌">
-      <h2>CLI 访问令牌</h2>
+      <h2>CLI 与快捷指令访问令牌</h2>
       <p className="muted">
-        为每个 AI 助手单独创建 AccessToken，放入环境变量{" "}
-        <code>PERSONAL_OS_TOKEN</code>
-        。可读取个人工作台、日记和复盘。读写令牌还可修改或删除工作台数据。令牌无法管理密钥、签发令牌或直接调用
-        AI 接口。
+        每台设备或助手使用单独的
+        AccessToken。只读可查看工作台和日记，读写还可修改数据、上传草稿。iPad
+        推荐选择「仅上传草稿」，无法读取任何文件或个人记录。令牌不能管理密钥或直接调用
+        AI。CLI 使用环境变量 <code>PERSONAL_OS_TOKEN</code>。
       </p>
+      <details className="system-prompt">
+        <summary>用 iPad 快捷指令上传草稿纸</summary>
+        <p>
+          添加「获取 URL 内容」，选择 POST，网址为{" "}
+          <code>https://os.shitpool.click/api/drafts</code>。在请求头填写{" "}
+          <code>Authorization</code>，值为 <code>Bearer </code>{" "}
+          加令牌。请求体选「文件」，传入 PDF、JPEG、PNG 或 WebP。每份最多 16
+          MiB，PDF 最多 12 页，默认按北京时间归入今天。
+        </p>
+      </details>
       <form className="fields" onSubmit={create}>
         <label>
           令牌名称
@@ -85,6 +104,7 @@ export function Tokens() {
             <select name="scope">
               <option value="read">只读</option>
               <option value="write">读写</option>
+              <option value="upload">仅上传草稿</option>
             </select>
           </label>
           <label>
@@ -143,8 +163,8 @@ export function Tokens() {
           <div>
             <strong>{item.label}</strong>
             <small>
-              {item.write ? "读写" : "只读"} · {day(item.expires)}{" "}
-              {clock(item.expires)} 过期
+              {item.uploadOnly ? "仅上传草稿" : item.write ? "读写" : "只读"} ·{" "}
+              {day(item.expires)} {clock(item.expires)} 过期
             </small>
           </div>
           <button

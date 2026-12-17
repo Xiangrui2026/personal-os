@@ -26,17 +26,19 @@ pub(crate) fn authenticate(s: &App, p: &Parts) -> Result<User> {
         .and_then(|v| v.strip_prefix("Bearer "))
         .filter(|v| v.starts_with("pos_") && v.len() == 47 && headers.next().is_none())
         .ok_or(Status::UNAUTHORIZED)?;
-    let (owner, write): (String, bool) =
+    let (owner, write, upload): (String, bool, bool) =
         s.db.run(|conn| {
             conn.query_row(
-                "SELECT owner,can_write FROM tokens WHERE digest=? AND expires>?",
+                "SELECT owner,can_write,upload_only FROM tokens WHERE digest=? AND expires>?",
                 params![digest(value), now()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
         })?
         .ok_or(Status::UNAUTHORIZED)?;
     match (&p.method, p.uri.path()) {
+        (&Method::POST, "/api/drafts") if write || upload => {}
+        _ if upload => return Err(Status::FORBIDDEN),
         (&Method::GET, "/api/board" | "/api/reviews" | "/api/daily") => {}
         (&Method::PUT, "/api/board") if write => {}
         _ => return Err(Status::FORBIDDEN),
@@ -53,6 +55,8 @@ pub struct Create {
     label: String,
     days: i64,
     write: bool,
+    #[serde(default, rename = "uploadOnly")]
+    upload_only: bool,
 }
 
 pub async fn issue(
@@ -61,7 +65,8 @@ pub async fn issue(
     Json(req): Json<Create>,
 ) -> Result<Json<Value>> {
     let label = req.label.trim();
-    if label.is_empty()
+    if (req.write && req.upload_only)
+        || label.is_empty()
         || label.chars().count() > 64
         || label.chars().any(char::is_control)
         || !(1..=365).contains(&req.days)
@@ -75,8 +80,8 @@ pub async fn issue(
     let changed = s.db.run(|c| {
         c.execute("DELETE FROM tokens WHERE expires<=?", [created])?;
         c.execute(
-            "INSERT INTO tokens (id,owner,label,can_write,digest,created,expires)
-             SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=?2)<30",
+            "INSERT INTO tokens (id,owner,label,can_write,digest,created,expires,upload_only)
+             SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=?2)<30",
             params![
                 id,
                 user.sub,
@@ -84,7 +89,8 @@ pub async fn issue(
                 req.write,
                 digest(&token),
                 created,
-                expires
+                expires,
+                req.upload_only
             ],
         )
     })?;
@@ -96,10 +102,10 @@ pub async fn issue(
 
 pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let tokens=s.db.run(|conn|{
-        let mut query=conn.prepare("SELECT id,label,can_write,created,expires FROM tokens WHERE owner=? AND expires>? ORDER BY created DESC")?;
+        let mut query=conn.prepare("SELECT id,label,can_write,created,expires,upload_only FROM tokens WHERE owner=? AND expires>? ORDER BY created DESC")?;
         query.query_map(params![user.sub,now()],|r|Ok(json!({
             "id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"write":r.get::<_,bool>(2)?,
-            "created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?
+            "created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?,"uploadOnly":r.get::<_,bool>(5)?
         })))?.collect()
     })?;
     Ok(Json(tokens))
@@ -154,6 +160,7 @@ mod tests {
                 Json(Create {
                     label: "cli".into(),
                     write,
+                    upload_only: false,
                     days: 30,
                 }),
             )

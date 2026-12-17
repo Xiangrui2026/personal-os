@@ -1,6 +1,7 @@
 mod ai;
 mod auth;
 mod db;
+mod drafts;
 mod model;
 mod review;
 mod secrets;
@@ -31,6 +32,7 @@ struct Service {
     ai: reqwest::Client,
     #[cfg(test)]
     test_api: Option<reqwest::Url>,
+    media: Semaphore,
     calls: Semaphore,
     review_locks: [Mutex<()>; 16],
 }
@@ -73,6 +75,7 @@ fn service(demo: bool, path: &str) -> anyhow::Result<App> {
         ai: ai::client().build()?,
         #[cfg(test)]
         test_api: None,
+        media: Semaphore::new(1),
         calls: Semaphore::new(3),
         review_locks: Default::default(),
     }))
@@ -108,6 +111,7 @@ fn router(s: App) -> Router {
         .route("/api/classify", post(ai::sort))
         .route("/api/recommend", post(ai::recommend::request))
         .route("/api/summary", post(ai::summarize))
+        .merge(drafts::routes())
         .route("/api/daily", get(review::daily))
         .route("/api/reviews", get(review::list).post(review::generate))
         .fallback_service(ServeDir::new("web/dist"))
@@ -115,8 +119,15 @@ fn router(s: App) -> Router {
         .layer(middleware::map_response(security))
         .with_state(s)
 }
+fn main() -> anyhow::Result<()> {
+    if env::args().nth(1).as_deref() == Some("--render-draft") {
+        return drafts::media::worker();
+    }
+    serve()
+}
+
 #[tokio::main(worker_threads = 2)]
-async fn main() -> anyhow::Result<()> {
+async fn serve() -> anyhow::Result<()> {
     let arg = env::args().nth(1).unwrap_or_default();
     if arg == "--check" {
         let c = reqwest::Client::builder()
@@ -167,6 +178,7 @@ mod tests {
         let app = router(Arc::new(service));
         for path in [
             "/api/board",
+            "/api/drafts",
             "/api/reviews",
             "/api/settings",
             "/api/daily?date=2026-01-01",
