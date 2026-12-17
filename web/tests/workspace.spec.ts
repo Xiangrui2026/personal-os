@@ -8,6 +8,7 @@ import {
   span,
   tick,
   midnight,
+  quadrant,
   type Board,
 } from "../src/model";
 const empty: Board = {
@@ -128,6 +129,13 @@ test("ideas and diary persist across clients", async ({ page: p, context }) => {
   await p.getByLabel("新主题").fill("读书手记");
   await button(p, "添加").click();
   await p.getByLabel("读书手记", { exact: true }).fill("试着把节奏放慢");
+  await p.setViewportSize({ width: 375, height: 776 });
+  await expect(p.locator(".phone-dock")).toBeVisible();
+  await expect(p.getByLabel("读书手记", { exact: true })).toHaveValue(
+    "试着把节奏放慢",
+  );
+  await p.setViewportSize({ width: 1080, height: 780 });
+  await expect(p.locator(".phone-dock")).toHaveCount(0);
   await p.locator("header").getByText("保存日记").click();
   await expect(button(p, "已保存")).toBeVisible();
   const next = await context.newPage();
@@ -141,8 +149,10 @@ test("ideas and diary persist across clients", async ({ page: p, context }) => {
 test("mobile navigation and login design", async ({ page: p }) => {
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto("/");
-  await button(p, "导航菜单").click();
-  await button(p, "日历").click();
+  await p
+    .getByRole("navigation", { name: "主导航" })
+    .getByRole("button", { name: "日历" })
+    .click();
   await expect(p.getByRole("heading", { name: "日历" })).toBeVisible();
   for (const path of [
     "plans",
@@ -761,4 +771,133 @@ test("review displays streamed Markdown before completion, drops interrupted out
   await expect(panel.getByRole("alert")).toContainText("已中断");
   await expect(panel.getByText("完整的旧版")).toBeVisible();
   await expect(panel.locator(".review-stream")).toHaveCount(0);
+});
+test.describe("phone dashboard", () => {
+  test.use({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+    userAgent: "Android WebView PersonalOS-Android",
+  });
+  test("all four quadrants stay visible and actionable even with no tasks", async ({
+    page: p,
+  }) => {
+    await p.goto("/");
+    await expect(p.locator(".sidebar")).toHaveCount(0);
+    const tiles = p.locator(".phone-tile");
+    await expect(tiles).toHaveCount(4);
+    for (const [width, height] of [
+      [390, 844],
+      [360, 740],
+      [320, 568],
+      [412, 840],
+    ]) {
+      await p.setViewportSize({ width, height });
+      await expect(p.getByRole("heading", { name: "今日任务" })).toBeVisible();
+      const positions = await tiles.evaluateAll((nodes) =>
+        nodes.map((n) => n.getBoundingClientRect().toJSON()),
+      );
+      const dock = (await p.locator(".phone-dock").boundingBox())!;
+      expect(positions[0].top).toBe(positions[1].top);
+      expect(positions[2].top).toBe(positions[3].top);
+      expect(positions[0].right).toBeLessThan(positions[1].left);
+      expect(positions[1].bottom).toBeLessThan(positions[2].top);
+      expect(positions[3].bottom).toBeLessThanOrEqual(dock.y);
+      for (const [i, name] of quadrant.entries()) {
+        await expect(
+          tiles.nth(i).getByRole("button", { name: "添加" + name + "任务" }),
+        ).toBeInViewport({ ratio: 0.98 });
+        await expect(tiles.nth(i)).toContainText("添加任务");
+      }
+      expect(
+        await p.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (width === 390 || width === 320)
+        await p.screenshot({
+          path: "test-results/phone-empty-" + width + ".png",
+        });
+    }
+    await button(p, "更多").tap();
+    await expect(p.getByRole("dialog")).toBeVisible();
+    await button(p, "设置").tap();
+    await expect(p.getByLabel("已登录的手机")).toBeVisible();
+    await button(p, "快速新建").tap();
+    await expect(p.getByRole("dialog", { name: "快速新建" })).toBeVisible();
+    await p.screenshot({
+      path: "test-results/phone-add.png",
+      animations: "disabled",
+    });
+    await button(p, "待安排任务").tap();
+    await p
+      .getByRole("textbox", { name: "任务名称", exact: true })
+      .fill("先放入待安排");
+    await save(p);
+    await p.getByRole("navigation").getByRole("button", { name: "今天" }).tap();
+    await expect(p.locator(".tile-empty")).toHaveCount(4);
+  });
+  test("adding in a quadrant, completion, manual moves, overflow and date changes persist", async ({
+    page: p,
+  }) => {
+    await p.goto("/");
+    const task = async (index: number, title: string) => {
+      await button(p, "添加" + quadrant[index] + "任务").tap();
+      await p.getByLabel("任务名称").fill(title);
+      await save(p);
+    };
+    const tiles = p.locator(".phone-tile");
+    const titles = [
+      "校对明天汇报的数字",
+      "精读论文并标出公式",
+      "预约打印",
+      "挑选周末照片",
+    ];
+    for (const [i, title] of titles.entries()) {
+      await task(i, title);
+      await expect(tiles).toHaveCount(4);
+      await expect(tiles.nth(i)).toContainText(title);
+    }
+    await task(1, "整理下周的会议纪要");
+    await task(
+      1,
+      "这是一段很长的安排，检查小屏手机里的文字换行和操作区域是否会重叠",
+    );
+    await p.getByRole("checkbox", { name: "完成 " + titles[0] }).tap();
+    await expect(p.getByLabel("已完成 1 / 6")).toBeVisible();
+    await expect(
+      p.getByRole("status").filter({ hasText: "已保存" }),
+    ).not.toBeVisible();
+    await p.screenshot({ path: "test-results/phone-tasks.png" });
+    await button(p, "隐藏已完成").tap();
+    await expect(tiles.nth(0)).toContainText("已完成 1 项");
+    await button(p, "显示全部").tap();
+    await tiles
+      .nth(1)
+      .getByRole("button", { name: /另 1 项/ })
+      .tap();
+    await expect(p.getByRole("dialog").locator(".phone-task")).toHaveCount(3);
+    await p
+      .getByRole("dialog")
+      .getByRole("button", { name: /调整 这是一段/ })
+      .tap();
+    await p.getByLabel("调整象限").selectOption("3");
+    await save(p);
+    await p.reload();
+    await expect(tiles.nth(3)).toContainText("这是一段很长的安排");
+    await expect(p.getByLabel("已完成 1 / 6")).toBeVisible();
+    await p
+      .locator(".phone-date")
+      .getByLabel("选择日期", { exact: true })
+      .fill(add(day(), 1));
+    await expect(p.locator(".tile-empty")).toHaveCount(4);
+    await button(p, "回今天").tap();
+    await expect(tiles.nth(0)).toContainText(titles[0]);
+    await p.setViewportSize({ width: 320, height: 568 });
+    expect(
+      await p.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await p.screenshot({ path: "test-results/phone-tiny.png" });
+    await p.setViewportSize({ width: 844, height: 390 });
+    await expect(p.locator(".phone-tile")).toHaveCount(4);
+    await expect(p.locator(".sidebar")).toHaveCount(0);
+  });
 });

@@ -21,13 +21,17 @@ test("cold start on a WebView without newer built-ins", async ({ page }) => {
   await page.setViewportSize({ width: 384, height: 790 });
   await page.goto("/");
   await page
-    .waitForFunction(() => !!document.querySelector(".shell"), undefined, {
-      timeout: 4500,
-    })
+    .waitForFunction(
+      () => !!document.querySelector("[data-os-ready=workspace]"),
+      undefined,
+      {
+        timeout: 4500,
+      },
+    )
     .catch(() => {});
   expect(errors).toEqual([]);
   await expect(
-    page.getByRole("heading", { name: "今天", exact: true }),
+    page.getByRole("heading", { name: "今日任务", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "速记", exact: true }).click();
   await page.getByLabel("富文本正文", { exact: true }).fill("旧版内核 $x^2$");
@@ -76,6 +80,8 @@ test.describe("trusted Android", () => {
     const login = page.getByRole("link", { name: "通过 IAM 登录" });
     const consent = page.getByRole("checkbox", { name: /保持登录 90 天/ });
     await expect(consent).toBeChecked();
+    await expect(login).toBeInViewport();
+    await page.screenshot({ path: "test-results/phone-login.png" });
     await expect(login).toHaveAttribute("href", "/login?device=android");
     await consent.uncheck();
     await expect(login).toHaveAttribute("href", "/login");

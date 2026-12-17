@@ -25,6 +25,7 @@ import {
 } from "./model";
 
 export type Context = Snapshot & {
+  phone: boolean;
   settings: Settings;
   setSettings: (s: Settings) => void;
   page: Page;

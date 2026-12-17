@@ -1,3 +1,4 @@
+import { PhoneTools, PhoneNavigation, usePhone } from "./Phone";
 import { StartupBoundary } from "./Startup";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,6 +41,7 @@ import { Plans, Calendar } from "./Plans";
 import { Ideas, Diary, Reviews, Preferences } from "./Review";
 import { Forms } from "./Forms";
 import "./style.css";
+import "./phone.css";
 
 const pages = {
   daily: Daily,
@@ -220,6 +222,7 @@ function Sidebar({ close, logout }: { close: () => void; logout: () => void }) {
 }
 
 function App() {
+  const phone = usePhone();
   const [state, set] = useState<Snapshot>(),
     [settings, setSettings] = useState<Settings>();
   const [error, fail] = useState<string | null>(null),
@@ -402,10 +405,27 @@ function App() {
       </div>
     );
   const Current = pages[page];
+  const logout = async () => {
+    try {
+      await api("logout", {});
+      drop("");
+    } catch (e) {
+      handle(e);
+    }
+  };
+  const content = (
+    <>
+      <div hidden={page !== "diary"}>
+        <Diary />
+      </div>
+      {page !== "diary" && <Current />}
+    </>
+  );
   return (
     <Workspace.Provider
       value={{
         ...state,
+        phone,
         settings,
         setSettings,
         page,
@@ -421,61 +441,51 @@ function App() {
     >
       <div
         data-os-ready="workspace"
-        className={"shell" + (menu ? " menu-open" : "")}
+        className={phone ? "phone" : "shell" + (menu ? " menu-open" : "")}
       >
-        {menu && (
+        {!phone && menu && (
           <button
             className="shade"
             aria-label="收起菜单"
             onClick={() => show(false)}
           />
         )}
-        <Sidebar
-          close={() => show(false)}
-          logout={async () => {
-            try {
-              await api("logout", {});
-              drop("");
-            } catch (e) {
-              handle(e);
-            }
-          }}
-        />
+        {!phone && <Sidebar close={() => show(false)} logout={logout} />}
         <main>
-          <div className="bar">
-            <button
-              className="mobile icon"
-              onClick={() => show(true)}
-              aria-label="导航菜单"
-            >
-              <Menu />
-            </button>
-            <div className="breadcrumb">
-              <PanelsTopLeft />
-              {navigation.find(([, items]) => items.includes(page))?.[0] ??
-                "偏好设置"}
-              <span>/</span>
-              <strong>{pageNames[page]}</strong>
+          {phone ? (
+            <PhoneTools online={online} timer={<TimerButton />} />
+          ) : (
+            <div className="bar">
+              <button
+                className="mobile icon"
+                onClick={() => show(true)}
+                aria-label="导航菜单"
+              >
+                <Menu />
+              </button>
+              <div className="breadcrumb">
+                <PanelsTopLeft />
+                {navigation.find(([, items]) => items.includes(page))?.[0] ??
+                  "偏好设置"}
+                <span>/</span>
+                <strong>{pageNames[page]}</strong>
+              </div>
+              <div className={"sync" + (online ? "" : " error")}>
+                {online ? <CloudCheck /> : <CloudOff />}
+                <span>{online ? (busy ? "保存中" : "已同步") : "离线"}</span>
+              </div>
+              <button className="btn" onClick={() => open({ kind: "idea" })}>
+                <Lightbulb />
+                速记
+              </button>
+              <TimerButton />
             </div>
-            <div className={"sync" + (online ? "" : " error")}>
-              {online ? <CloudCheck /> : <CloudOff />}
-              <span>{online ? (busy ? "保存中" : "已同步") : "离线"}</span>
-            </div>
-            <button className="btn" onClick={() => open({ kind: "idea" })}>
-              <Lightbulb />
-              速记
-            </button>
-            <TimerButton />
-          </div>
-          <div className="content">
-            <div hidden={page !== "diary"}>
-              <Diary />
-            </div>
-            {page !== "diary" && <Current />}
-          </div>
-          {Object.values(state.board).every(
-            (list) => !Object.keys(list).length,
-          ) &&
+          )}
+          <div className={phone ? "phone-content" : "content"}>{content}</div>
+          {!phone &&
+            Object.values(state.board).every(
+              (list) => !Object.keys(list).length,
+            ) &&
             page === "daily" && (
               <button
                 className="examples"
@@ -487,6 +497,7 @@ function App() {
               </button>
             )}
         </main>
+        {phone && <PhoneNavigation logout={logout} />}
       </div>
       {modal && (
         <Forms key={JSON.stringify(modal)} modal={modal} toast={toast} />

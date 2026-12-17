@@ -1,3 +1,4 @@
+import { PhoneToday } from "./PhoneToday";
 import { DayReview } from "./DayReview";
 import { TimeChart } from "./TimeChart";
 import { RichView } from "./Markdown";
@@ -391,7 +392,17 @@ function Summary({ items }: { items: Row[] }) {
 
 const quadIcons = [Zap, Focus, Hourglass, Coffee];
 export function Daily() {
-  const { board: b, date, today, save, open, go, settings, notice } = useOS();
+  const {
+    phone,
+    board: b,
+    date,
+    today,
+    save,
+    open,
+    go,
+    settings,
+    notice,
+  } = useOS();
   const items = useMemo(() => rows(b, date, false, today), [b, date, today]);
   const [picked, set] = useState<{ signature: string; answer: number[] }>(),
     [hide, filter] = useState(false),
@@ -472,6 +483,22 @@ export function Daily() {
     (ai ? byId.get(r.id) : undefined) ??
     (r.importance === "low" ? 2 : 0) +
       (r.deadline && r.deadline <= date ? 0 : 1);
+  if (phone)
+    return (
+      <PhoneToday
+        items={items}
+        priority={priority}
+        hide={hide}
+        toggleHide={() => filter(!hide)}
+        resort={() => (settings.configured ? sort(true) : go("settings"))}
+        thinking={thinking}
+        received={received}
+        ai={ai}
+        error={error}
+        habits={<HabitList compact />}
+        timeline={<TimelineBody compact />}
+      />
+    );
   return (
     <>
       <Section
