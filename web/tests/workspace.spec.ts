@@ -45,6 +45,40 @@ test.beforeEach(async ({ page, request }) => {
     throw e;
   });
 });
+test("consecutive saves retain the account with a version-only server response", async ({
+  page: p,
+  request,
+}) => {
+  const { account } = await (await request.get("/api/board")).json();
+  const writes: string[] = [];
+  await p.route("**/api/board", async (route) => {
+    const req = route.request();
+    if (req.method() !== "PUT") return route.continue();
+    const sent = req.headers()["x-personal-os"];
+    writes.push(sent);
+    if (sent !== account) return route.fulfill({ status: 401 });
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    const { version } = await response.json();
+    // Older deployments only acknowledged the new version.
+    await route.fulfill({ json: { version } });
+  });
+  await p.goto("/#plans");
+  const names = ["读书计划", "练习计划", "写作计划"];
+  for (const name of names) {
+    await button(p, "新建目标").click();
+    await p.getByLabel("目标名称").fill(name);
+    await save(p);
+    expect(writes[writes.length - 1]).toBe(account);
+    await expect(p.getByText("登录工作空间")).toHaveCount(0);
+  }
+  expect(writes).toHaveLength(names.length);
+  await p.reload();
+  for (const name of names) await expect(button(p, name)).toBeVisible();
+  const updated = await (await request.get("/api/board")).json();
+  expect(updated.account).toBe(account);
+  expect(updated.board.goals).toHaveLength(names.length);
+});
 test("goals, independent groups, scheduling and manual overrides", async ({
   page: p,
 }) => {

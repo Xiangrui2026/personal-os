@@ -24,7 +24,7 @@ import {
   ArrowRight,
   Play,
 } from "lucide-react";
-import { api, aiRequest, ApiError } from "./api";
+import { api, aiRequest, ApiError, bindAccount } from "./api";
 import {
   day,
   elapsed,
@@ -261,6 +261,7 @@ function App() {
     location.hash = p;
   }
   function drop(reason: string) {
+    bindAccount("");
     set(undefined);
     open(null);
     fail(reason);
@@ -274,6 +275,10 @@ function App() {
     notice((e as Error).message);
   }
   function update(data: Snapshot) {
+    if (state && data.account !== state.account) {
+      location.reload();
+      return;
+    }
     version.current = data.version;
     set(data);
   }
@@ -291,6 +296,8 @@ function App() {
       api<Settings>("settings", undefined, "GET", undefined, initial.signal),
     ])
       .then(([snap, cfg]) => {
+        if (!snap.account) throw new Error("未能读取工作空间账号，请重新连接");
+        bindAccount(snap.account);
         update(snap);
         setSettings(cfg);
       })

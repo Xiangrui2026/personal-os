@@ -143,9 +143,9 @@ pub struct Write {
     board: Board,
 }
 pub async fn save(State(s): State<App>, user: User, Json(w): Json<Write>) -> Result<Json<Value>> {
-    Ok(Json(
-        json!({"version":s.db.save(&user.sub,w.version,&w.board)?}),
-    ))
+    let version = s.db.save(&user.sub, w.version, &w.board)?;
+    // Already-open clients also use this response to identify future writes.
+    Ok(Json(json!({"version":version,"account":user.sub})))
 }
 
 #[cfg(test)]

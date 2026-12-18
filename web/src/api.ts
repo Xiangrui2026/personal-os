@@ -59,7 +59,12 @@ async function receive<T>(res: Response, update: LiveHandler): Promise<T> {
 export function aiRequest<T>(path: string, body: unknown, update: LiveHandler) {
   return api<T>(path, body, "POST", update);
 }
+// The active workspace owns this binding. A successful save can return
+// just a version and must never replace the account used by later writes.
 let account = "";
+export function bindAccount(id: string) {
+  account = id;
+}
 export async function api<T>(
   path: string,
   body?: unknown,
@@ -87,6 +92,5 @@ export async function api<T>(
   if (live && res.headers.get("content-type")?.includes("text/event-stream"))
     return receive<T>(res, live);
   const data = res.status === 204 ? undefined : await res.json();
-  if (path === "board") account = data.account;
   return data as T;
 }

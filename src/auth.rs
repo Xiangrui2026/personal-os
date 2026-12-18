@@ -370,31 +370,36 @@ impl FromRequestParts<App> for User {
         if p.headers.contains_key(header::AUTHORIZATION) {
             return crate::tokens::authenticate(s, p);
         }
-        if p.method != axum::http::Method::GET
+        let writing = p.method != axum::http::Method::GET;
+        let account = p.headers.get("x-personal-os").and_then(|v| v.to_str().ok());
+        if writing
             && (p.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
                 != Some(s.origin.as_str())
-                || p.headers.get("x-personal-os").is_none())
+                || account.is_none())
         {
             return Err(Status::FORBIDDEN);
         }
+        let check_account = |user: &User| {
+            if writing && account != Some(user.sub.as_str()) {
+                return Err(Status::UNAUTHORIZED);
+            }
+            Ok(())
+        };
         #[cfg(debug_assertions)]
         if s.demo {
-            return Ok(User {
+            let user = User {
                 sub: "local-test".into(),
                 name: "演示空间".into(),
-            });
+            };
+            check_account(&user)?;
+            return Ok(user);
         }
         let id = cookie(&p.headers, SID);
         // Serialize refresh token rotation even when several tabs reconnect together.
         let slot = usize::from(Sha256::digest(id.as_bytes())[0]) % s.session_locks.len();
         let _guard = s.session_locks[slot].lock().await;
         let mut session = restore(s, &id)?;
-        if p.method != axum::http::Method::GET
-            && p.headers.get("x-personal-os").and_then(|v| v.to_str().ok())
-                != Some(&session.user.sub)
-        {
-            return Err(Status::UNAUTHORIZED);
-        }
+        check_account(&session.user)?;
         let time = now();
         if session.until <= time {
             return Err(Status::UNAUTHORIZED);
@@ -609,6 +614,60 @@ mod tests {
         drop(app);
         std::fs::remove_file(file).unwrap();
     }
+    #[tokio::test]
+    async fn repeated_board_saves_keep_cookie_identity_and_reject_stale_accounts() {
+        use axum::body::to_bytes;
+        let mut app = crate::service(true, ":memory:").unwrap();
+        std::sync::Arc::get_mut(&mut app).unwrap().demo = false;
+        let id = random();
+        let session = Session {
+            user: User {
+                sub: "writer".into(),
+                name: "Test".into(),
+            },
+            until: now() + 1800,
+            renew: now() + 1200,
+            refresh: String::new(),
+        };
+        store(&app, &id, &session, true).unwrap();
+        let save = |version: i64, account: &str| {
+            let data =
+                serde_json::json!({"version":version, "board": crate::model::Board::default()});
+            crate::router(app.clone()).oneshot(
+                Request::put("/api/board")
+                    .header(header::COOKIE, format!("{SID}={id}"))
+                    .header(header::ORIGIN, &app.origin)
+                    .header("x-personal-os", account)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(data.to_string()))
+                    .unwrap(),
+            )
+        };
+        let mut account = session.user.sub;
+        for version in 0..3 {
+            let response = save(version, &account).await.unwrap();
+            assert_eq!(response.status(), Status::OK);
+            let data: serde_json::Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1024).await.unwrap())
+                    .unwrap();
+            assert_eq!(data["version"], version + 1);
+            // Already-loaded clients read their next header from the receipt.
+            account = data["account"].as_str().unwrap().to_owned();
+            assert_eq!(account, "writer");
+        }
+        for stale in ["undefined", "another-user"] {
+            assert_eq!(save(3, stale).await.unwrap().status(), Status::UNAUTHORIZED);
+        }
+        assert_eq!(app.db.read("writer").unwrap().0, 3);
+        assert_eq!(app.db.read("another-user").unwrap().0, 0);
+        assert_eq!(save(3, "writer").await.unwrap().status(), Status::OK);
+        forget(&app, &id).unwrap();
+        assert_eq!(
+            save(4, "writer").await.unwrap().status(),
+            Status::UNAUTHORIZED
+        );
+    }
+
     #[tokio::test]
     async fn trusted_sessions_survive_restart_and_logout_revokes() {
         let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));
