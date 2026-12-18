@@ -123,6 +123,130 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await p.goto("/#plans");
   await expect(p.getByText("1 / 1")).toBeVisible();
 });
+test("goal cards reflect the grouped tasks and today's recurring completion", async ({
+  page: p,
+  request,
+}) => {
+  const { version, account } = await (await request.get("/api/board")).json();
+  const board: Board = {
+    ...empty,
+    goals: [
+      "数学复习",
+      "复习英语",
+      "读书计划",
+      "课程报告",
+      "一个很长的目标名称".repeat(5),
+    ].map((title, i) => ({ id: "g" + i, title, body: "" })),
+    groups: [
+      { id: "a", goal: "g0", title: "代数" },
+      { id: "b", goal: "g0", title: "几何" },
+      { id: "c", goal: null, title: "其他" },
+    ],
+    tasks: [
+      {
+        id: "t1",
+        group: "a",
+        title: "课后题",
+        done: false,
+        finished: null,
+        deadline: null,
+      },
+      {
+        id: "t2",
+        group: "b",
+        title: "复习公式",
+        done: false,
+        finished: null,
+        deadline: null,
+        repeat: { since: add(day(), -1), until: null, check: true, time: "" },
+      },
+      {
+        id: "t3",
+        group: "c",
+        title: "打印讲义",
+        done: false,
+        finished: null,
+        deadline: null,
+      },
+    ],
+    ticks: [{ habit: "t2", date: day(), status: "done" }],
+  };
+  const write = await request.put("/api/board", {
+    headers: { Origin: "http://127.0.0.1:8065", "X-Personal-OS": account },
+    data: { version, board },
+  });
+  expect(write.status()).toBe(200);
+  await p.goto("/#plans");
+  const goal = button(p, "数学复习");
+  await expect(goal).toContainText("2 个任务组");
+  await expect(goal).toContainText("已完成 1/2");
+  await expect(goal).toContainText("50%");
+  await expect(p.locator(".goal-card")).toHaveCount(4);
+  await goal.click();
+  await expect(goal).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".group")).toHaveCount(2);
+  await p.getByRole("checkbox", { name: "完成 课后题" }).click();
+  await expect(goal).toContainText("100%");
+  await goal.click();
+  await expect(button(p, "全部任务组")).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".group")).toHaveCount(3);
+  await button(p, "独立任务组").click();
+  await expect(p.locator(".group")).toHaveCount(1);
+  await expect(p.locator(".group")).toContainText("打印讲义");
+
+  await p.setViewportSize({ width: 320, height: 730 });
+  await expect(p.locator(".phone")).toBeVisible();
+  const cards = await p
+    .locator(".goal-card")
+    .evaluateAll((nodes) =>
+      nodes.map((n) => n.getBoundingClientRect().toJSON()),
+    );
+  expect(cards[0].top).toBe(cards[1].top);
+  expect(cards[2].top).toBeGreaterThan(cards[0].bottom);
+  await button(p, "展开其余 1 个目标").click();
+  const last = button(p, board.goals[4].title);
+  await last.click();
+  await button(p, "收起目标").click();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".goal-focus h2")).toHaveText(board.goals[4].title);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await button(p, "新建目标").click();
+  await p.getByRole("textbox", { name: "目标名称" }).fill("后来添加的目标");
+  await save(p);
+  await expect(button(p, "后来添加的目标")).toBeVisible();
+});
+
+test("a first task under an empty goal stays in that goal", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建任务组").click();
+  await p.getByLabel("任务组名称").fill("之前的独立组");
+  await save(p);
+  await button(p, "新建目标").click();
+  await p.getByLabel("目标名称").fill("新目标");
+  await save(p);
+  await expect(p.locator(".plans")).not.toContainText("0/0");
+  await button(p, "新目标").click();
+  await button(p, "新建任务").click();
+  await expect(p.getByLabel("所属任务组")).toHaveValue("");
+  await p.getByLabel("任务组名称").fill("新章节");
+  await p.getByLabel("任务名称").fill("梳理背景");
+  await save(p);
+  await expect(button(p, "新目标")).toContainText("已完成 0/1");
+  await expect(p.locator(".group")).toHaveCount(1);
+  await expect(p.locator(".group")).toContainText("梳理背景");
+  const { board }: { board: Board } = await (
+    await request.get("/api/board")
+  ).json();
+  expect(board.groups.find((g) => g.id === board.tasks[0].group)?.goal).toBe(
+    board.goals[0].id,
+  );
+});
+
 test("daily skip, restore and timer across clients", async ({
   page: p,
   context,

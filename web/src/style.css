@@ -947,9 +947,6 @@ main {
   height: 100%;
   border-radius: 5px;
 }
-.focus {
-  margin-bottom: 20px;
-}
 .month {
   padding: 0 0 1px;
   overflow: hidden;

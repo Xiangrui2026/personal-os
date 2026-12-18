@@ -1,5 +1,6 @@
 import { useCalendarQueue } from "./CalendarQueue";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { GoalOverview, planOverview, type GroupSummary } from "./GoalOverview";
 import {
   CalendarPlus,
   ChevronLeft,
@@ -7,41 +8,37 @@ import {
   Flag,
   Folder,
   Layers,
+  LayoutGrid,
   Pencil,
   Plus,
   Target,
 } from "lucide-react";
 import {
   add,
-  doneOn,
   importanceText,
   unscheduled,
   inRange,
   statusFor,
   month,
+  plain,
   rows,
   short,
   toggle,
   weekday,
   weekStart,
-  type Group,
 } from "./model";
 import { Checkbox, Empty, Progress, Section, useOS } from "./ui";
 import { TaskLine } from "./Daily";
 import { RichView } from "./Markdown";
 
-function GroupCard({ group }: { group: Group }) {
+function GroupCard({ row }: { row: GroupSummary }) {
   const { board, open, today, save } = useOS();
-  const items = board.tasks
-      .filter((t) => t.group === group.id)
-      .map((t) => ({ ...t, done: doneOn(board, t, today) })),
-    done = items.filter((t) => t.done).length;
-  const goal = board.goals.find((g) => g.id === group.goal);
+  const { group, goal, items, done } = row;
   return (
-    <section className="panel group">
+    <section className="panel group" data-tone={goal?.tone}>
       <div className="row">
-        <small>
-          <Folder />
+        <small className="group-origin">
+          {goal ? <Flag aria-hidden="true" /> : <Folder aria-hidden="true" />}
           {goal?.title ?? "独立任务组"}
         </small>
         <button
@@ -54,11 +51,13 @@ function GroupCard({ group }: { group: Group }) {
       </div>
       <div className="row">
         <h2>{group.title}</h2>
-        <span>
-          {done} / {items.length}
-        </span>
+        {items.length > 0 && (
+          <span>
+            {done} / {items.length}
+          </span>
+        )}
       </div>
-      <Progress done={done} total={items.length} />
+      {items.length > 0 && <Progress done={done} total={items.length} />}
       {items.map((t) => (
         <div className={"taskline" + (t.done ? " finished" : "")} key={t.id}>
           <Checkbox
@@ -110,8 +109,8 @@ function GroupCard({ group }: { group: Group }) {
         </div>
       ))}
       <button
-        className="text-btn more"
-        onClick={() => open({ kind: "task", parent: group.id })}
+        className={items.length ? "text-btn more" : "text-btn group-first-task"}
+        onClick={() => open({ kind: "task", parent: group.id, goal: goal?.id })}
       >
         <Plus />
         添加任务
@@ -123,24 +122,42 @@ function GroupCard({ group }: { group: Group }) {
 export function Plans() {
   const { board: b, open, today, go } = useOS();
   const waiting = unscheduled(b).length;
-  const [goal, setGoal] = useState("");
-  const filter = b.goals.find((g) => g.id === goal);
-  const groups = b.groups.filter((g) =>
-    filter ? g.goal === goal : goal === "none" ? !g.goal : true,
+  const [selected, select] = useState<string | null>();
+  const { goals, groups, completed } = useMemo(
+    () => planOverview(b, today),
+    [b, today],
   );
+  const filter = goals.find((g) => g.id === selected);
+  const independent = groups.filter((row) => !row.goal);
+  const visible = filter
+    ? groups.filter((row) => row.goal === filter)
+    : selected === null
+      ? independent
+      : groups;
+  const createGroup = () => open({ kind: "group", parent: filter?.id });
+  const options = [
+    {
+      name: "全部任务组",
+      count: groups.length,
+      current: !filter && selected !== null,
+      icon: LayoutGrid,
+      value: undefined,
+    },
+    {
+      name: "独立任务组",
+      count: independent.length,
+      current: selected === null,
+      icon: Folder,
+      value: null,
+    },
+  ];
   return (
-    <>
+    <div className="plans">
       <Section
         title="目标与任务"
         subtitle={
-          b.goals.length +
-          " 个目标 · " +
-          b.groups.length +
-          " 个任务组 · " +
-          b.tasks.filter((t) => doneOn(b, t, today)).length +
-          "/" +
-          b.tasks.length +
-          " 项完成" +
+          `${goals.length} 个目标 · ${groups.length} 个任务组` +
+          (b.tasks.length ? ` · ${completed}/${b.tasks.length} 项完成` : "") +
           (b.tasks.some((t) => t.repeat) ? "（循环任务按今天统计）" : "")
         }
       >
@@ -148,83 +165,90 @@ export function Plans() {
           <Target />
           新建目标
         </button>
-        <button
-          className="btn"
-          onClick={() => open({ kind: "group", parent: filter?.id })}
-        >
+        <button className="btn" onClick={createGroup}>
           <Layers />
           新建任务组
         </button>
         <button
           className="primary"
-          onClick={() => open({ kind: "task", parent: groups[0]?.id })}
+          onClick={() =>
+            open({
+              kind: "task",
+              parent: visible[0]?.group.id ?? "",
+              goal: filter?.id,
+            })
+          }
         >
           <Plus />
           新建任务
         </button>
       </Section>
-      <div className="chips">
+      <GoalOverview goals={goals} selected={filter?.id} select={select} />
+      <div className="plan-toolbar">
+        <div className="plan-scopes" role="group" aria-label="任务组范围">
+          {options.map(({ name, count, current, icon: Icon, value }) => (
+            <button
+              key={name}
+              aria-label={name}
+              aria-pressed={current}
+              aria-controls="plan-groups"
+              onClick={() => select(value)}
+            >
+              <Icon aria-hidden="true" />
+              {name}
+              <span>{count}</span>
+            </button>
+          ))}
+        </div>
         {waiting > 0 && (
           <button className="queue-jump" onClick={() => go("calendar")}>
             <CalendarPlus />
             待安排 · {waiting}
           </button>
         )}
-        <button
-          className={!filter && goal !== "none" ? "active" : ""}
-          onClick={() => setGoal("")}
-        >
-          全部任务组
-        </button>
-        {b.goals.map((g) => (
-          <button
-            className={g.id === goal ? "active" : ""}
-            onClick={() => setGoal(g.id)}
-            key={g.id}
-          >
-            {g.title}
-          </button>
-        ))}
-        <button
-          className={goal === "none" ? "active" : ""}
-          onClick={() => setGoal("none")}
-        >
-          独立任务组
-        </button>
       </div>
-      {filter && (
-        <section className="panel focus">
-          <div className="row">
-            <h2>{filter.title}</h2>
-            <button
-              className="btn"
-              onClick={() => open({ kind: "goal", id: filter.id })}
-            >
-              <Pencil />
-              编辑目标
+      <div id="plan-groups">
+        {filter && (
+          <section className="panel goal-focus" data-tone={filter.tone}>
+            <div className="row">
+              <h2>
+                <Flag aria-hidden="true" />
+                {filter.title}
+              </h2>
+              <button
+                className="btn"
+                onClick={() => open({ kind: "goal", id: filter.id })}
+              >
+                <Pencil />
+                编辑目标
+              </button>
+            </div>
+            {plain(filter.body).trim() && <RichView value={filter.body} />}
+          </section>
+        )}
+        <div className="groups">
+          {visible.map((row) => (
+            <GroupCard key={row.group.id} row={row} />
+          ))}
+        </div>
+        {!visible.length && (
+          <Empty
+            title={selected === null ? "还没有独立任务组" : "还没有任务组"}
+            icon={<Layers />}
+          >
+            {filter
+              ? "先为这个目标创建一个任务组，再添加具体任务。"
+              : selected === null
+                ? "不属于任何目标的任务组会显示在这里。"
+                : "任务组可以独立存在，也可以放在一个目标下。"}
+            <button className="btn" onClick={createGroup}>
+              <Plus />
+              创建任务组
             </button>
-          </div>
-          <RichView value={filter.body} />
-        </section>
-      )}
-      <div className="groups">
-        {groups.map((g) => (
-          <GroupCard key={g.id} group={g} />
-        ))}
+          </Empty>
+        )}
       </div>
-      {!groups.length && (
-        <Empty title="还没有任务组" icon={<Layers />}>
-          任务组可以独立存在，也可以放在一个目标下。
-          <button
-            className="btn"
-            onClick={() => open({ kind: "group", parent: filter?.id })}
-          >
-            <Plus />
-            创建任务组
-          </button>
-        </Empty>
-      )}
-    </>
+    </div>
   );
 }
 

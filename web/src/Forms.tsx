@@ -72,6 +72,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   );
   const [repeat, setRepeat] = useState(!!task?.repeat);
   const [planDate, onDate] = useState(date);
+  const parentGoal = b.goals.find((x) => x.id === m.goal);
   const [selectedGroup, chooseGroup] = useState(
     task?.group ?? m.parent ?? b.groups[0]?.id ?? "",
   );
@@ -171,7 +172,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               board.groups.push({
                 id: gr,
                 title: val("newGroup"),
-                goal: null,
+                goal: parentGoal?.id ?? null,
                 created: today,
               });
             const obj = {
@@ -406,7 +407,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                       {g.title}
                     </option>
                   ))}
-                  <option value="">＋ 新建独立任务组</option>
+                  <option value="">
+                    {parentGoal
+                      ? `＋ 在「${parentGoal.title}」下新建任务组`
+                      : "＋ 新建独立任务组"}
+                  </option>
                 </select>
               </label>
               {!selectedGroup && (
@@ -415,7 +420,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   <input
                     required
                     name="newGroup"
-                    defaultValue="日常事务"
+                    defaultValue={parentGoal ? "目标任务" : "日常事务"}
                     maxLength={100}
                   />
                 </label>

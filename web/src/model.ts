@@ -131,6 +131,7 @@ export type Dialog = {
   q?: number;
   date?: string;
   parent?: string;
+  goal?: string;
   unscheduled?: boolean;
 };
 export function id(): string {

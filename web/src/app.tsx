@@ -44,6 +44,7 @@ import { Drafts } from "./Drafts";
 import { Forms } from "./Forms";
 import "./style.css";
 import "./phone.css";
+import "./plans.css";
 
 const pages = {
   daily: Daily,
