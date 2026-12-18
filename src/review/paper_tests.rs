@@ -153,15 +153,69 @@ fn period() -> Period {
 }
 
 #[tokio::test]
+async fn beijing_midnight_closes_the_previous_day_once() {
+    use crate::model::beijing_day;
+    use std::time::Duration;
+    // 16:00 UTC is the beginning of March 31 in Beijing.
+    let boundary = date().and_hms_opt(16, 0, 0).unwrap().and_utc();
+    let stamp = boundary.timestamp_millis();
+    let tomorrow = date() + Days::new(1);
+    let (s, fixture, worker) = start().await;
+    let (version, mut board) = s.db.read(ID).unwrap();
+    board.diary.push(
+        serde_json::from_value(json!({
+            "date": DAY, "topic":"工作", "body":"晚间整理"
+        }))
+        .unwrap(),
+    );
+    board.logs.push(serde_json::from_value(json!({
+        "id":"overnight","title":"晚班","start":stamp - 90 * 60_000, "end":null,"note":"加班记录"
+    })).unwrap());
+    board.ideas = serde_json::from_value(json!([
+        {"id":"before","body":"夜间想法","created":stamp - 1},
+        {"id":"after","body":"次日想法","created":stamp}
+    ]))
+    .unwrap();
+    s.db.save(ID, version, &board).unwrap();
+
+    for ms in [2 * 3_600_000, 180_000, 1] {
+        let now = boundary - chrono::Duration::milliseconds(ms);
+        let day = beijing_day(now);
+        assert_eq!(day, date());
+        scheduled_reviews(&s, day).await.unwrap();
+        assert!(fixture.requests().is_empty());
+        assert_eq!(
+            next_check(day, now.timestamp_millis()),
+            Duration::from_millis(ms.min(900_000) as u64)
+        );
+    }
+    assert_eq!(next_check(date(), stamp + 500), Duration::ZERO);
+    assert_eq!(beijing_day(boundary), tomorrow);
+    for _ in 0..2 {
+        scheduled_reviews(&s, tomorrow).await.unwrap();
+    }
+    let calls = fixture.requests();
+    assert_eq!(calls.len(), 1);
+    let text = calls[0]["messages"][1]["content"].as_str().unwrap();
+    for part in ["晚间整理", "22:30:00", "90.00 分钟", "夜间想法", "加班记录"] {
+        assert!(text.contains(part), "missing {part}");
+    }
+    assert!(!text.contains("次日想法"));
+    let reports = list(State(s), user()).await.unwrap().0;
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["key"], format!("day:{DAY}"));
+    worker.abort();
+}
+
+#[tokio::test]
 async fn day_review_integrates_ocr_ideas_clips_and_late_edits_once() {
     let (s, fixture, worker) = start().await;
     let id = upload(&s).await;
-    let local = date().and_hms_opt(21, 59, 0).unwrap().and_utc();
-    changed_days(&s, ID, local).await.unwrap();
-    assert_eq!(fixture.images(), 0);
-    changed_days(&s, ID, local + chrono::Duration::minutes(2))
-        .await
-        .unwrap();
+    scheduled_reviews(&s, date()).await.unwrap();
+    assert!(fixture.requests().is_empty());
+    let tomorrow = date() + Days::new(1);
+    scheduled_reviews(&s, tomorrow).await.unwrap();
+    scheduled_reviews(&s, tomorrow).await.unwrap();
     assert_eq!(fixture.images(), 1);
     let calls = fixture.requests();
     assert_eq!(calls.len(), 2);
@@ -211,9 +265,7 @@ async fn day_review_integrates_ocr_ideas_clips_and_late_edits_once() {
         http(&s, "PUT", &url, edit.into_bytes()).await.0,
         Status::CONFLICT
     );
-    changed_days(&s, ID, local + chrono::Duration::days(4))
-        .await
-        .unwrap();
+    changed_days(&s, ID, date() + Days::new(4)).await.unwrap();
     assert_eq!(fixture.requests().len(), 3);
     assert_eq!(fixture.images(), 1);
     assert!(

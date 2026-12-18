@@ -553,6 +553,53 @@ test("daily board previews all inputs, shows the cloud report and separates prom
   await button(p, "每日复盘").click();
   await expect(p.locator(".review-layout h2")).toHaveText("每日复盘");
 });
+test("daily reviews show the Beijing midnight schedule and retain the reviewed date", async ({
+  page: p,
+}) => {
+  await p.route("**/api/settings", async (route) => {
+    const original = await (await route.fetch()).json();
+    await route.fulfill({
+      json: {
+        ...original,
+        configured: true,
+        config: { ...original.config, autoReview: true, autoSort: false },
+      },
+    });
+  });
+  await p.goto("/#daily");
+  const panel = p.getByRole("region", { name: "每日复盘" });
+  await expect(panel).toContainText("次日 00:00");
+  await expect(button(p, "生成当天复盘")).toBeEnabled();
+  await p.goto("/#settings");
+  await expect(
+    p.getByText(/每天北京时间 00:00 开始生成前一天的日报/),
+  ).toBeVisible();
+  await p.goto("/#reviews");
+  await expect(p.getByText(/前一天的日报，其他复盘/)).toContainText(
+    "北京时间 00:00",
+  );
+  await p.route("**/api/daily?*", (r) => {
+    const date = new URL(r.request().url()).searchParams.get("date")!;
+    return r.fulfill({
+      json: {
+        material: "晚间记录",
+        report: {
+          key: "day:" + date,
+          body: "昨晚的工作",
+          extra: "",
+          created: midnight(add(date, 1)) + 120_000,
+        },
+      },
+    });
+  });
+  await p.setViewportSize({ width: 375, height: 812 });
+  await p.goto("/#daily");
+  await expect(panel).toContainText("昨晚的工作");
+  await expect(panel.locator(".row small")).toHaveText(
+    day() + " · 次日 00:02 生成",
+  );
+});
+
 test("a personal AccessToken is displayed once, scoped, and revocable", async ({
   page: p,
   request,

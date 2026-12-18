@@ -3,7 +3,7 @@ use crate::{
     auth::User,
     db::Result,
     drafts,
-    model::{Period, today},
+    model::{Period, midnight, today},
 };
 use axum::{
     Json,
@@ -11,7 +11,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
-use chrono::{Days, NaiveDate, Timelike, Utc};
+use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -252,70 +252,54 @@ async fn catch_up(s: &App, id: &str, kind: &str, day: NaiveDate) -> Result<()> {
     }
     Ok(())
 }
-async fn evening(s: &App, id: &str, local: chrono::DateTime<Utc>) -> Result<()> {
-    if local.hour() < 22 {
-        return Ok(());
-    }
-    let p = Period::for_day("day", local.date_naive()).ok_or(Status::BAD_REQUEST)?;
-    let cutoff = p
-        .start
-        .and_hms_opt(14, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp_millis();
-    if !s.db.run(|c| {
-        c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM reports WHERE owner=? AND period=? AND created>=?)",
-            params![id, p.key(), cutoff],
-            |r| r.get::<_, bool>(0),
-        )
-    })? {
-        run(s, id, &p, "", true).await?;
-    }
-    Ok(())
-}
 
-// A page shared after an evening report, or backdated from an iPad, can
-// arrive after the normal checkpoint for that day has advanced.
-async fn changed_days(s: &App, id: &str, local: chrono::DateTime<Utc>) -> Result<()> {
-    let through = if local.hour() >= 22 {
-        local.date_naive()
-    } else {
-        local.date_naive() - Days::new(1)
-    };
-    for day in drafts::dirty_days(s, id, through)? {
-        let period = Period::for_day("day", day).ok_or(Status::BAD_REQUEST)?;
+// A late upload may revise an already closed day, but never auto-generate
+// today's report while the user is still working.
+async fn changed_days(s: &App, id: &str, day: NaiveDate) -> Result<()> {
+    for date in drafts::dirty_days(s, id, day - Days::new(1))? {
+        let period = Period::for_day("day", date).ok_or(Status::BAD_REQUEST)?;
         run(s, id, &period, "", true).await?;
     }
     Ok(())
 }
-pub async fn schedule(s: App) {
-    loop {
-        let users = s.db.run(|c| {
-            let mut st =
-                c.prepare("SELECT owner FROM config WHERE json_extract(config,'$.autoReview')=1")?;
-            st.query_map([], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()
-        });
-        if let Ok(users) = users {
-            for id in users {
-                if let Err(e) = evening(&s, &id, Utc::now() + chrono::Duration::hours(8)).await {
-                    eprintln!("evening review deferred: {e}");
-                }
-                if let Err(e) = changed_days(&s, &id, Utc::now() + chrono::Duration::hours(8)).await
-                {
-                    eprintln!("draft review deferred: {e}");
-                }
-                for kind in KINDS {
-                    if let Err(e) = catch_up(&s, &id, kind, today()).await {
-                        eprintln!("automatic {kind} review deferred: {e}")
-                    }
-                }
+
+async fn scheduled_reviews(s: &App, day: NaiveDate) -> Result<()> {
+    let users = s.db.run(|c| {
+        let mut st =
+            c.prepare("SELECT owner FROM config WHERE json_extract(config,'$.autoReview')=1")?;
+        st.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    for id in users {
+        if let Err(e) = changed_days(s, &id, day).await {
+            eprintln!("draft review deferred: {e}");
+        }
+        for kind in KINDS {
+            if let Err(e) = catch_up(s, &id, kind, day).await {
+                eprintln!("automatic {kind} review deferred: {e}")
             }
         }
-        tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+    }
+    Ok(())
+}
+
+// Keep the 15-minute retry cadence, but never sleep across Beijing midnight.
+// If processing ran past midnight, check the newly closed day immediately.
+fn next_check(day: NaiveDate, now_ms: i64) -> std::time::Duration {
+    let remaining = midnight(day + Days::new(1)) - now_ms;
+    std::time::Duration::from_millis(remaining.clamp(0, 15 * 60_000) as u64)
+}
+
+pub async fn schedule(s: App) {
+    loop {
+        let day = today();
+        if let Err(e) = scheduled_reviews(&s, day).await {
+            eprintln!("automatic reviews deferred: {e}");
+        }
+        tokio::time::sleep(next_check(day, Utc::now().timestamp_millis())).await;
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Sparkles, NotebookTabs, ChevronRight } from "lucide-react";
 import { api } from "./api";
 import { useReviewStream } from "./ReviewStream";
-import { clock, day, type Report } from "./model";
+import { add, clock, day, type Report } from "./model";
 import { MarkdownEditor, RichView } from "./Markdown";
 import { useOS } from "./ui";
 
@@ -42,6 +42,7 @@ export function DayReview() {
     };
   }, [board, date, refresh]);
   const report = data?.report;
+  const generated = report && day(report.created);
   const papers = data?.drafts;
   const notes = extra ?? report?.extra ?? "";
   async function generate() {
@@ -63,9 +64,18 @@ export function DayReview() {
           每日复盘
         </h2>
         <small>
-          {report
-            ? "云端 · " + day(report.created) + " " + clock(report.created)
-            : date}
+          {date}
+          {report && (
+            <>
+              {" · "}
+              {generated === date
+                ? ""
+                : generated === add(date, 1)
+                  ? "次日 "
+                  : generated + " "}
+              {clock(report.created)} 生成
+            </>
+          )}
         </small>
       </div>
       {preview ??
@@ -76,7 +86,7 @@ export function DayReview() {
             {date > today
               ? "当天的记录将在这里汇总。"
               : settings.configured && settings.config.autoReview
-                ? "云端会在每天 22 点后生成日报，跨日时核对晚间补记。也可以随时手动生成。"
+                ? "云端会在北京时间次日 00:00 开始生成这一天的日报。也可以随时手动生成。"
                 : "在 AI 设置里开启云端自动复盘后，每天的分析会显示在这里。"}
           </p>
         ))}

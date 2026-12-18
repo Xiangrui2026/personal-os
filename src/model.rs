@@ -7,7 +7,11 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 pub fn today() -> NaiveDate {
-    (Utc::now() + chrono::Duration::hours(8)).date_naive()
+    beijing_day(Utc::now())
+}
+
+pub(crate) fn beijing_day(at: chrono::DateTime<Utc>) -> NaiveDate {
+    (at + chrono::Duration::hours(8)).date_naive()
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -282,7 +286,7 @@ impl Board {
     }
 }
 
-fn midnight(day: NaiveDate) -> i64 {
+pub(crate) fn midnight(day: NaiveDate) -> i64 {
     day.and_hms_opt(0, 0, 0)
         .unwrap()
         .and_utc()
