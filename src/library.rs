@@ -56,34 +56,51 @@ struct Filter {
     q: String,
     kind: String,
     source_key: String,
+    category: String,
+    tag: String,
 }
-const COLS: &str = "id,kind,title,authors,year,doi,url,source_key,summary,merged,updated,auto_merge,state,summary_doc";
+const COLS: &str = "id,kind,title,authors,year,doi,url,source_key,summary,merged,updated,auto_merge,state,summary_doc,categories,tags,abstract_en,abstract_zh";
 fn entry(r: &rusqlite::Row) -> rusqlite::Result<Value> {
     let text = |i| r.get::<_, String>(i);
     Ok(
         json!({"id":text(0)?,"kind":text(1)?,"title":text(2)?,"authors":text(3)?,"year":text(4)?,"doi":text(5)?,"url":text(6)?,
         "sourceKey":text(7)?,"summary":text(8)?,"merged":text(9)?,"updated":r.get::<_,i64>(10)?,
-        "autoMerge":r.get::<_,bool>(11)?,"mergeStatus":text(12)?,"document":text(13)?}),
+        "autoMerge":r.get::<_,bool>(11)?,"mergeStatus":text(12)?,"document":text(13)?,"categories":serde_json::from_str::<Vec<String>>(&text(14)?).unwrap_or_default(),"tags":serde_json::from_str::<Vec<String>>(&text(15)?).unwrap_or_default(),"abstractEn":text(16)?,"abstractZh":text(17)?}),
     )
 }
 async fn list(State(s): State<App>, user: User, Query(f): Query<Filter>) -> Result<Json<Value>> {
     if f.q.chars().count() > 200
         || !matches!(f.kind.as_str(), "" | "book" | "paper")
         || f.source_key.len() > 160
+        || f.category.len() > 1024
+        || f.tag.len() > 1024
     {
         return Err(BAD);
     }
-    let items=s.db.run(|c|{
-        // Treat punctuation (including SQL LIKE wildcards) as literal search text.
-        let mut query=c.prepare(&format!("SELECT {} FROM library l WHERE owner=?1 AND (?2='' OR kind=?2) AND (?3='' OR source_key=?3) AND
-            (?4='' OR instr(lower(title||' '||authors||' '||year||' '||doi||' '||url||' '||summary||' '||merged),lower(?4))>0
-            OR EXISTS(SELECT 1 FROM reading_notes WHERE item=l.id AND instr(lower(body),lower(?4))>0)
-            OR EXISTS(SELECT 1 FROM reading_ocr o JOIN reading_files f ON f.id=o.file WHERE f.item=l.id AND instr(lower(o.body),lower(?4))>0)
-            OR EXISTS(SELECT 1 FROM reading_translations WHERE item=l.id AND instr(lower(source||' '||translated),lower(?4))>0))
-            ORDER BY updated DESC,id LIMIT 200",COLS.replace("summary,merged,","substr(summary,1,240),substr(merged,1,240),")))?;
-        query.query_map(params![user.sub,f.kind,f.source_key,f.q.trim()],entry)?.collect::<rusqlite::Result<Vec<_>>>()
+    let terms = f.q.split_whitespace().collect::<Vec<_>>();
+    if terms.len() > 24 {
+        return Err(BAD);
+    }
+    let (items,categories,tags)=s.db.run(|c|{
+        let mut query=c.prepare(&format!("SELECT {} FROM library l WHERE owner=?1 AND (?2='' OR kind=?2) AND (?3='' OR source_key=?3)
+            AND (?5='' OR EXISTS(SELECT 1 FROM json_each(l.categories) WHERE value=?5 COLLATE NOCASE))
+            AND (?6='' OR EXISTS(SELECT 1 FROM json_each(l.tags) WHERE value=?6 COLLATE NOCASE))
+            AND NOT EXISTS(SELECT 1 FROM json_each(?4) term WHERE NOT (
+              instr(lower(title||' '||authors||' '||year||' '||doi||' '||url||' '||abstract_en||' '||abstract_zh||' '||summary||' '||merged||' '||categories||' '||tags),lower(term.value))>0
+              OR EXISTS(SELECT 1 FROM reading_notes WHERE item=l.id AND instr(lower(body),lower(term.value))>0)
+              OR EXISTS(SELECT 1 FROM reading_ocr o JOIN reading_files f ON f.id=o.file WHERE f.item=l.id AND instr(lower(o.body),lower(term.value))>0)
+              OR EXISTS(SELECT 1 FROM reading_translations WHERE item=l.id AND instr(lower(source||' '||translated),lower(term.value))>0)))
+            ORDER BY updated DESC,id LIMIT 200",COLS.replace("summary,merged,","substr(summary,1,240),substr(merged,1,240),").replace("abstract_en,abstract_zh","substr(abstract_en,1,180),substr(abstract_zh,1,180)")))?;
+        let items=query.query_map(params![user.sub,f.kind,f.source_key,json!(terms).to_string(),f.category,f.tag],entry)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let facets=|field:&str|->rusqlite::Result<Vec<String>>{
+            let mut stmt=c.prepare(&format!("SELECT DISTINCT value COLLATE NOCASE FROM library l,json_each(l.{field}) WHERE owner=?1 AND (?2='' OR kind=?2) ORDER BY value COLLATE NOCASE"))?;
+            stmt.query_map(params![user.sub,f.kind],|r|r.get(0))?.collect()
+        };
+        Ok((items,facets("categories")?,facets("tags")?))
     })?;
-    Ok(Json(json!({"items":items})))
+    Ok(Json(
+        json!({"items":items,"categories":categories,"tags":tags}),
+    ))
 }
 
 fn get_item(s: &App, owner: &str, id: &str) -> Result<Json<Value>> {
@@ -112,9 +129,30 @@ struct Metadata {
     url: String,
     source_key: String,
     auto_merge: Option<bool>,
+    tags: Option<Vec<String>>,
+    categories: Option<Vec<String>>,
+    abstract_en: Option<String>,
+    abstract_zh: Option<String>,
 }
 impl Metadata {
-    fn validate(&self) -> Result<()> {
+    fn validate(&mut self) -> Result<()> {
+        for names in [&mut self.tags, &mut self.categories].into_iter().flatten() {
+            let mut unique = std::collections::HashSet::new();
+            names.iter_mut().for_each(|s| *s = s.trim().to_owned());
+            names.retain(|v| !v.is_empty() && unique.insert(v.to_lowercase()));
+            if names.len() > 100
+                || names
+                    .iter()
+                    .any(|v| v.chars().count() > 240 || v.chars().any(char::is_control))
+            {
+                return Err(BAD);
+            }
+        }
+        for text in [&self.abstract_en, &self.abstract_zh].into_iter().flatten() {
+            if text.chars().count() > 50000 || text.contains('\0') {
+                return Err(BAD);
+            }
+        }
         if !matches!(self.kind.as_str(), "paper" | "book") || self.title.trim().is_empty() {
             return Err(BAD);
         }
@@ -155,7 +193,11 @@ impl Metadata {
         Ok(())
     }
 }
-async fn create(State(s): State<App>, user: User, Json(m): Json<Metadata>) -> Result<Json<Value>> {
+async fn create(
+    State(s): State<App>,
+    user: User,
+    Json(mut m): Json<Metadata>,
+) -> Result<Json<Value>> {
     m.validate()?;
     let id=s.db.run(|c|{
         if !m.source_key.is_empty() && let Some(id)=c.query_row("SELECT id FROM library WHERE owner=? AND source_key=?",params![user.sub,m.source_key],|r|r.get(0)).optional()?{
@@ -163,7 +205,7 @@ async fn create(State(s): State<App>, user: User, Json(m): Json<Metadata>) -> Re
             return Ok(id)
         }
         let id=uid();
-        c.execute("INSERT INTO library(id,owner,kind,title,authors,year,doi,url,source_key,updated,auto_merge) VALUES(?,?,?,?,?,?,?,?,?,?,?)",params![id,user.sub,m.kind,m.title.trim(),m.authors,m.year,m.doi,m.url,m.source_key,now(),m.auto_merge.unwrap_or(false)])?;
+        c.execute("INSERT INTO library(id,owner,kind,title,authors,year,doi,url,source_key,updated,auto_merge,categories,tags,abstract_en,abstract_zh) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",params![id,user.sub,m.kind,m.title.trim(),m.authors,m.year,m.doi,m.url,m.source_key,now(),m.auto_merge.unwrap_or(false),json!(m.categories.unwrap_or_default()).to_string(),json!(m.tags.unwrap_or_default()).to_string(),m.abstract_en.unwrap_or_default(),m.abstract_zh.unwrap_or_default()])?;
         Ok(id)
     })?;
     get_item(&s, &user.sub, &id)
@@ -173,13 +215,14 @@ async fn edit(
     State(s): State<App>,
     user: User,
     Path(id): Path<String>,
-    Json(m): Json<Metadata>,
+    Json(mut m): Json<Metadata>,
 ) -> Result<Json<Value>> {
     m.validate()?;
     let changed=s.db.run(|c|c.execute("UPDATE library SET title=?1,authors=?2,year=?3,doi=?4,url=?5,updated=?6,
       auto_merge=coalesce(?7,auto_merge),revision=revision+1,
+      categories=coalesce(?11,categories),tags=coalesce(?12,tags),abstract_en=coalesce(?13,abstract_en),abstract_zh=coalesce(?14,abstract_zh),
       state=CASE WHEN coalesce(?7,auto_merge)=1 AND (EXISTS(SELECT 1 FROM reading_notes WHERE item=?8) OR EXISTS(SELECT 1 FROM reading_files WHERE item=?8)) THEN 'pending' ELSE 'idle' END
-      WHERE id=?8 AND owner=?9 AND kind=?10",params![m.title.trim(),m.authors,m.year,m.doi,m.url,now(),m.auto_merge,id,user.sub,m.kind]))?;
+      WHERE id=?8 AND owner=?9 AND kind=?10",params![m.title.trim(),m.authors,m.year,m.doi,m.url,now(),m.auto_merge,id,user.sub,m.kind,m.categories.map(|v|json!(v).to_string()),m.tags.map(|v|json!(v).to_string()),m.abstract_en,m.abstract_zh]))?;
     if changed == 0 {
         return Err(MISSING);
     }

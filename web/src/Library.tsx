@@ -45,6 +45,10 @@ type Item = {
   doi: string;
   url: string;
   sourceKey: string;
+  categories: string[];
+  tags: string[];
+  abstractEn: string;
+  abstractZh: string;
   summary: string;
   merged: string;
   updated: number;
@@ -135,6 +139,16 @@ function Editor({
                 doi: get("doi"),
                 url: get("url"),
                 autoMerge: form.has("autoMerge"),
+                categories: get("categories")
+                  .split(/[,，、\n]/)
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+                tags: get("tags")
+                  .split(/[,，、\n]/)
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+                abstractEn: get("abstractEn"),
+                abstractZh: get("abstractZh"),
               },
               item ? "PUT" : "POST",
             );
@@ -234,6 +248,47 @@ function Editor({
                   <input name="year" maxLength={32} defaultValue={item?.year} />
                 </label>
               </div>
+              <div className="lib-facets">
+                <label>
+                  分类
+                  <input
+                    name="categories"
+                    placeholder="如 自然科学 / 化学"
+                    defaultValue={item?.categories?.join("，")}
+                  />
+                </label>
+                <label>
+                  标签
+                  <input
+                    name="tags"
+                    placeholder="多个标签用逗号分开"
+                    defaultValue={item?.tags?.join("，")}
+                  />
+                </label>
+              </div>
+              {kind === "paper" && (
+                <details className="lib-abstract-edit">
+                  <summary>中英文摘要</summary>
+                  <label>
+                    中文摘要
+                    <textarea
+                      name="abstractZh"
+                      maxLength={50000}
+                      rows={4}
+                      defaultValue={item?.abstractZh}
+                    />
+                  </label>
+                  <label>
+                    英文摘要
+                    <textarea
+                      name="abstractEn"
+                      maxLength={50000}
+                      rows={4}
+                      defaultValue={item?.abstractEn}
+                    />
+                  </label>
+                </details>
+              )}
               {(kind === "paper" || item?.doi) && (
                 <label>
                   DOI
@@ -461,6 +516,14 @@ function Detail({
             </a>
           )}
         </div>
+        <div className="lib-tags">
+          {entry.categories?.map((c) => (
+            <span key={c}>{c}</span>
+          ))}
+          {entry.tags?.map((t) => (
+            <b key={t}># {t}</b>
+          ))}
+        </div>
         <div className="lib-actions">
           <button
             className="primary"
@@ -474,7 +537,11 @@ function Detail({
             disabled={
               !!live ||
               processing(entry) ||
-              (!entry.notes.length && !entry.files.length && !entry.summary)
+              (!entry.notes.length &&
+                !entry.files.length &&
+                !entry.summary &&
+                !entry.abstractEn &&
+                !entry.abstractZh)
             }
             onClick={merge}
           >
@@ -526,7 +593,7 @@ function Detail({
             )}
             {entry.summary && (
               <>
-                <h3>中文摘要</h3>
+                <h3>AI 中文总结</h3>
                 <RichView value={entry.summary} />
               </>
             )}
@@ -540,6 +607,23 @@ function Detail({
           </>
         ) : (
           <>
+            {(entry.abstractZh || entry.abstractEn) && (
+              <details className="lib-abstract" open>
+                <summary>论文摘要</summary>
+                {entry.abstractZh && (
+                  <>
+                    <h4>中文摘要</h4>
+                    <RichView value={entry.abstractZh} />
+                  </>
+                )}
+                {entry.abstractEn && (
+                  <>
+                    <h4>English abstract</h4>
+                    <RichView value={entry.abstractEn} />
+                  </>
+                )}
+              </details>
+            )}
             {(entry.summary || entry.merged) && (
               <button className="lib-brief" onClick={() => select("summary")}>
                 <Sparkles />
@@ -588,6 +672,16 @@ function Detail({
 }
 export function Library() {
   const { notice } = useOS();
+  const [category, setCategory] = useState(""),
+    [tag, setTag] = useState(""),
+    [options, setOptions] = useState<{ categories: string[]; tags: string[] }>({
+      categories: [],
+      tags: [],
+    });
+  function resetLabels() {
+    setCategory("");
+    setTag("");
+  }
   const [filter, setFilter] = useState<Filter>("all"),
     [query, search] = useState(""),
     [items, setItems] = useState<Item[]>([]),
@@ -603,18 +697,20 @@ export function Library() {
     const abort = new AbortController();
     const timer = setTimeout(
       async () => {
-        const params = new URLSearchParams({ q: query.trim() });
+        const params = new URLSearchParams({ q: query.trim(), category, tag });
         if (filter !== "all") params.set("kind", filter);
         try {
-          const result = await api<{ items: Item[] }>(
-            "library?" + params,
-            undefined,
-            "GET",
-            undefined,
-            abort.signal,
-          );
+          const result = await api<{
+            items: Item[];
+            categories: string[];
+            tags: string[];
+          }>("library?" + params, undefined, "GET", undefined, abort.signal);
           if (abort.signal.aborted) return;
           setItems(result.items);
+          setOptions({
+            categories: result.categories ?? [],
+            tags: result.tags ?? [],
+          });
           fail("");
           pick((prev) =>
             result.items.some((i) => i.id === prev)
@@ -632,7 +728,7 @@ export function Library() {
       abort.abort();
       clearTimeout(timer);
     };
-  }, [filter, query, stamp]);
+  }, [filter, query, category, tag, stamp]);
   useEffect(() => {
     if (!choice) {
       setEntry(undefined);
@@ -651,6 +747,7 @@ export function Library() {
   function saved(next: Entry) {
     if (edit?.type === "item") {
       search("");
+      resetLabels();
       setFilter("all");
     }
     open(undefined);
@@ -696,7 +793,7 @@ export function Library() {
               type="search"
               aria-label="搜索文献与书籍"
               maxLength={200}
-              placeholder="搜索标题、作者、笔记或译文"
+              placeholder="搜标题、双语摘要、AI 总结、笔记…"
               value={query}
               onChange={(e) => search(e.target.value)}
             />
@@ -706,11 +803,36 @@ export function Library() {
               <button
                 key={f}
                 aria-pressed={filter === f}
-                onClick={() => setFilter(f)}
+                onClick={() => {
+                  resetLabels();
+                  setFilter(f);
+                }}
               >
                 {f === "all" ? "全部" : kinds[f]}
               </button>
             ))}
+          </div>
+          <div className="lib-facets">
+            <select
+              aria-label="按分类筛选"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              <option value="">所有分类</option>
+              {options.categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <select
+              aria-label="按标签筛选"
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+            >
+              <option value="">所有标签</option>
+              {options.tags.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
           </div>
           <div className="lib-count">
             <span>{query ? "搜索结果" : "最近更新"}</span>

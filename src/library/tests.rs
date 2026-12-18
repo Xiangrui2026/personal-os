@@ -279,3 +279,55 @@ async fn translation_and_note_merge_are_streamed_and_incomplete_pages_never_repl
     assert_eq!(merged["notes"][0]["body"], "personal-note");
     worker.abort();
 }
+#[tokio::test]
+async fn facets_and_multi_field_queries_include_both_abstracts_and_ai_notes() {
+    let s = crate::service(true, ":memory:").unwrap();
+    let item=api(&s,"POST","/api/library",json!({"title":"热分析","kind":"paper","tags":["Chemistry","chemistry"," 量热 "],"categories":["物理化学"],"abstractEn":"Differential calorimetry","abstractZh":"探究比热容"})).await;
+    let id = item["id"].as_str().unwrap();
+    assert_eq!(item["tags"], json!(["Chemistry", "量热"]));
+    s.db.run(|c| {
+        c.execute(
+            "UPDATE library SET summary='研究结果',merged='个人批注' WHERE id=?",
+            [id],
+        )
+    })
+    .unwrap();
+    let search = |term: &str| {
+        list(
+            State(s.clone()),
+            User {
+                sub: "local-test".into(),
+                name: "test".into(),
+            },
+            Query(Filter {
+                q: term.into(),
+                tag: "chemistry".into(),
+                category: "物理化学".into(),
+                ..Filter::default()
+            }),
+        )
+    };
+    let found = search("热分析 CALORIMETRY 比热容 研究结果 个人批注")
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(found["items"][0]["id"], id);
+    assert_eq!(found["categories"][0], "物理化学");
+    assert_eq!(search("缺失").await.unwrap().0["items"], json!([]));
+    let book = api(
+        &s,
+        "POST",
+        "/api/library",
+        json!({"title":"小说","kind":"book","tags":["长篇"],"categories":["文学"]}),
+    )
+    .await;
+    let updated = api(
+        &s,
+        "PUT",
+        &format!("/api/library/{}", book["id"].as_str().unwrap()),
+        json!({"title":"小说集","kind":"book"}),
+    )
+    .await;
+    assert_eq!(updated["tags"], json!(["长篇"]));
+    assert_eq!(updated["categories"], json!(["文学"]));
+}

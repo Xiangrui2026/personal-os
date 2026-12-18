@@ -219,8 +219,13 @@ async fn recognize(s: &App, owner: &str, file: &str, page: u32) -> Result<String
 
 async fn digest(s: &App, owner: &str, id: &str) -> Result<String> {
     let item = get_item(s, owner, id)?.0;
-    let mut text=json!({"title":item["title"],"authors":item["authors"],"year":item["year"],"doi":item["doi"],"summary":item["summary"],"notes":item["notes"]}).to_string();
-    if item["notes"] == json!([]) && item["files"] == json!([]) && item["summary"] == "" {
+    let mut text=json!({"title":item["title"],"authors":item["authors"],"year":item["year"],"doi":item["doi"],"abstractEn":item["abstractEn"],"abstractZh":item["abstractZh"],"summary":item["summary"],"notes":item["notes"]}).to_string();
+    if item["notes"] == json!([])
+        && item["files"] == json!([])
+        && item["summary"] == ""
+        && item["abstractEn"] == ""
+        && item["abstractZh"] == ""
+    {
         return Err(INVALID);
     }
     for file in item["files"].as_array().ok_or(INVALID)? {

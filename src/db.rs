@@ -53,6 +53,25 @@ impl Db {
             )?;
         }
         c.execute_batch(include_str!("library/schema.sql"))?;
+        for (column, default) in [
+            ("categories", "[]"),
+            ("tags", "[]"),
+            ("abstract_en", ""),
+            ("abstract_zh", ""),
+        ] {
+            if !c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('library') WHERE name=?)",
+                [column],
+                |r| r.get::<_, bool>(0),
+            )? {
+                c.execute(
+                    &format!(
+                        "ALTER TABLE library ADD COLUMN {column} TEXT NOT NULL DEFAULT '{default}'"
+                    ),
+                    [],
+                )?;
+            }
+        }
         Ok(Db(Mutex::new(c)))
     }
     pub fn run<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
