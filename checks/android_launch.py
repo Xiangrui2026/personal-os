@@ -19,12 +19,55 @@ def screenshot(name):
     Path("android-check-" + name + ".png").write_bytes(image)
 
 
+def hierarchy():
+    # UIAutomator sometimes reports a null root while a WebView transitions.
+    # Use a unique path so we can never act on an older, stale XML file.
+    path = f"/sdcard/os-qa-{time.monotonic_ns()}.xml"
+    adb("shell", "uiautomator", "dump", path)
+    root = ET.fromstring(adb("shell", "cat", path))
+    system = [
+        n
+        for n in root.iter("node")
+        if n.get("package") in {"android", "com.android.systemui"}
+    ]
+    for node in system:
+        title = (node.get("text") or node.get("content-desc") or "").strip()
+        if "Personal OS" in title and "responding" in title:
+            screenshot("failure")
+            raise AssertionError("Android reports the client is not responding")
+        # On fresh Google emulator images the system launcher sometimes stalls
+        # during initial setup. Wait only for that exact system dialog.
+        if re.fullmatch(r"Pixel Launcher isn['’]t responding", title):
+            choice = next(
+                (
+                    n
+                    for n in system
+                    if n.get("resource-id") == "android:id/aerr_wait"
+                    or n.get("text") == "Wait"
+                ),
+                None,
+            )
+            if (
+                choice is not None
+                and adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
+            ):
+                print(
+                    "Waiting for the emulator's Pixel Launcher to finish starting",
+                    flush=True,
+                )
+                tap(choice)
+                return None
+    return root
+
+
 def find(pattern, seconds=75, check_rendered=False):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         try:
-            adb("shell", "uiautomator", "dump", "/sdcard/os-screen.xml")
-            root = ET.fromstring(adb("shell", "cat", "/sdcard/os-screen.xml"))
+            root = hierarchy()
+            if root is None:
+                time.sleep(1)
+                continue
             for node in root.iter("node"):
                 if re.search(
                     pattern,
@@ -91,7 +134,7 @@ def offline_retry():
         adb("shell", "svc", "wifi", "disable")
         time.sleep(3)
         launch()
-        retry = find("重新连接", seconds=45)
+        find("重新连接", seconds=45)
         find("在浏览器中打开", seconds=12)
         screenshot("offline")
     finally:
@@ -103,7 +146,7 @@ def offline_retry():
             break
         time.sleep(2)
     time.sleep(5)
-    tap(retry)
+    tap(find("重新连接", seconds=20))
     find("通过 IAM 登录")
     screenshot("recovered")
     print("Offline recovery and compatibility-mode retry passed.")

@@ -7,6 +7,7 @@ on:
       - '.github/workflows/android-workspace.yml'
       - 'checks/android_emulator.sh'
       - 'checks/android_fixture.py'
+      - 'checks/android_launch.py'
       - 'checks/draft_pdf.py'
       - 'checks/android_workspace.py'
       - 'mobile/**'

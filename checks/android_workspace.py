@@ -9,7 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 from urllib.request import ProxyHandler, Request, build_opener
 
-from android_launch import adb, screenshot, tap
+from android_launch import adb, hierarchy, screenshot, tap
 from draft_pdf import LIMIT, PAGES, document
 
 PACKAGE = "com.personalos.qa"
@@ -41,32 +41,9 @@ def bounds(node):
 
 
 def screen():
-    # During a WebView transition UIAutomator can report a null root and leave
-    # the previous hierarchy on disk. Never tap anything from that stale file.
-    path = f"/sdcard/os-qa-{time.monotonic_ns()}.xml"
-    adb("shell", "uiautomator", "dump", path)
-    xml = ET.fromstring(adb("shell", "cat", path))
-    system = [n for n in xml.iter("node") if n.get("package") == "android"]
-    for node in system:
-        if re.fullmatch(r"Pixel Launcher isn['’]t responding", label(node)):
-            choice = next(
-                (
-                    b
-                    for b in system
-                    if b.get("resource-id") == "android:id/aerr_wait"
-                    or label(b) == "Wait"
-                ),
-                None,
-            )
-            if choice is not None:
-                print(
-                    "Waiting for the emulator's Pixel Launcher to finish starting",
-                    flush=True,
-                )
-                tap(choice)
-                return []
-        if "Personal OS" in label(node) and "responding" in label(node):
-            raise AssertionError("Android reports the client is not responding")
+    xml = hierarchy()
+    if xml is None:
+        return []
     result = []
     for node in xml.iter("node"):
         if node.get("package") != PACKAGE:
