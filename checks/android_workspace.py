@@ -54,6 +54,10 @@ def screen():
     return result
 
 
+class MissingControl(AssertionError):
+    pass
+
+
 def wait_for(*names, timeout=28, editor=False):
     start = time.monotonic()
     nodes = []
@@ -81,7 +85,7 @@ def wait_for(*names, timeout=28, editor=False):
                 ]
         time.sleep(0.6)
     print([(label(n)[:65], n.get("class"), bounds(n)) for n in nodes if label(n)][:75])
-    raise AssertionError(f"Expected visible labels {names}")
+    raise MissingControl(f"Expected visible labels {names}")
 
 
 def click(name):
@@ -109,8 +113,22 @@ def add_task(button):
     (field,) = wait_for("任务名称", editor=True)
     if field.get("focused") != "true":
         tap(field)
-    adb("shell", "input", "text", "DemoTask")
-    wait_for("DemoTask")
+    # Re-read focus after the first soft-keyboard launch. A system dialog
+    # can consume the input, so only retry on the still-empty title field.
+    for attempt in range(2):
+        (field,) = wait_for("任务名称", editor=True)
+        assert field.get("focused") == "true", label(field)
+        if attempt:
+            if "DemoTask" in label(field):
+                break
+            assert field.get("text", "") in ("", "写下具体的下一步"), label(field)
+        adb("shell", "input", "text", "DemoTask")
+        try:
+            wait_for("DemoTask", timeout=28 if attempt else 10)
+            break
+        except MissingControl:
+            if attempt:
+                raise
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
     click("保存")

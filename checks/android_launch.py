@@ -35,15 +35,15 @@ def hierarchy():
         if "Personal OS" in title and "responding" in title:
             screenshot("failure")
             raise AssertionError("Android reports the client is not responding")
-        # On fresh Google emulator images the system launcher sometimes stalls
-        # during initial setup. Wait only for that exact system dialog.
+        # On disposable API 35 images, "Wait" can reopen the same launcher
+        # dialog every few seconds, taking input away from the tested app.
         if re.fullmatch(r"Pixel Launcher isn['’]t responding", title):
             choice = next(
                 (
                     n
                     for n in system
-                    if n.get("resource-id") == "android:id/aerr_wait"
-                    or n.get("text") == "Wait"
+                    if n.get("resource-id") == "android:id/aerr_close"
+                    or n.get("text") == "Close app"
                 ),
                 None,
             )
@@ -52,7 +52,7 @@ def hierarchy():
                 and adb("shell", "getprop", "ro.kernel.qemu").strip() == "1"
             ):
                 print(
-                    "Waiting for the emulator's Pixel Launcher to finish starting",
+                    "Dismissing a stalled Pixel Launcher on the test emulator",
                     flush=True,
                 )
                 tap(choice)
