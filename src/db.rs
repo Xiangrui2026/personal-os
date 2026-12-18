@@ -25,6 +25,7 @@ impl Db {
  CREATE INDEX IF NOT EXISTS mobile_owner ON mobile_grants(owner);
  CREATE TRIGGER IF NOT EXISTS forget_mobile AFTER DELETE ON sessions BEGIN DELETE FROM mobile_grants WHERE session_key=old.id; END;
  CREATE TABLE IF NOT EXISTS timed (owner TEXT PRIMARY KEY);
+ CREATE TABLE IF NOT EXISTS ai_profiles(owner TEXT PRIMARY KEY,sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS config (owner TEXT PRIMARY KEY, config TEXT NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS reports (owner TEXT, period TEXT, body TEXT NOT NULL, extra TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(owner,period));
  CREATE TABLE IF NOT EXISTS report_inputs (owner TEXT, period TEXT, fingerprint TEXT NOT NULL, PRIMARY KEY(owner,period));

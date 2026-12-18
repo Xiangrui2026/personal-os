@@ -1,3 +1,4 @@
+import { ModelProfiles, blankModels } from "./ModelProfiles";
 import { Devices } from "./Devices";
 import { useReviewStream } from "./ReviewStream";
 import { Tokens } from "./Tokens";
@@ -401,6 +402,7 @@ export function Reviews() {
 export function Preferences() {
   const { settings, setSettings, notice } = useOS();
   const [cfg, set] = useState<Config>(settings.config),
+    [models, setModels] = useState(settings.models ?? blankModels),
     [key, input] = useState(""),
     [busy, wait] = useState(false);
   function change(provider: Config["provider"]) {
@@ -425,10 +427,15 @@ export function Preferences() {
   async function save(remove: boolean) {
     wait(true);
     try {
-      await api("settings", { config: cfg, key: key.trim(), remove }, "PUT");
+      await api(
+        "settings",
+        { config: cfg, key: key.trim(), remove, models },
+        "PUT",
+      );
       const next = await api<Settings>("settings");
       setSettings(next);
       set(next.config);
+      setModels(next.models ?? blankModels);
       input("");
       notice(remove ? "密钥已移除" : "设置已保存");
     } catch (e) {
@@ -451,7 +458,7 @@ export function Preferences() {
         }}
       >
         <div className="row">
-          <h2>模型服务</h2>
+          <h2>默认模型服务</h2>
           <small>{settings.configured ? "已配置密钥" : "尚未配置"}</small>
         </div>
         <label>
@@ -462,6 +469,7 @@ export function Preferences() {
           >
             <option value="deepseek">DeepSeek</option>
             <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
             <option value="custom">第三方 OpenAI 兼容接口</option>
           </select>
         </label>
@@ -491,7 +499,7 @@ export function Preferences() {
           />
         </label>
         <label>
-          草稿视觉模型（可选）
+          默认视觉模型（可选）
           <input
             maxLength={160}
             value={cfg.visionModel ?? ""}
@@ -499,8 +507,7 @@ export function Preferences() {
             onChange={(e) => set({ ...cfg, visionModel: e.target.value })}
           />
           <small>
-            需要支持图片输入、流式输出的模型。草稿图片仅发往此账号选择的服务商，共用当前
-            API Key。
+            用于草稿纸和文献批注识别。可在下方为两者单独选择支持图像输入的模型。
           </small>
         </label>
         <label>
@@ -520,6 +527,12 @@ export function Preferences() {
           服务端加密保存密钥。调用可能产生费用，失败时不会自动转给其他服务商。点击日历中的「AI
           推荐」会发送候选任务、组和目标名称、截止日、重要性及当日待办数量和固定时长。
         </p>
+        <ModelProfiles
+          config={cfg}
+          data={models}
+          initial={settings.models ?? blankModels}
+          onChange={setModels}
+        />
         <label className="opt">
           <input
             type="checkbox"
@@ -576,11 +589,12 @@ export function Preferences() {
               disabled={busy}
               className="danger"
               onClick={() =>
-                confirm("移除当前账号的密钥并关闭自动调用？") && save(true)
+                confirm("移除此账号的全部 AI 密钥、功能分配并关闭自动调用？") &&
+                save(true)
               }
             >
               <Trash2 />
-              移除密钥
+              移除全部密钥
             </button>
           )}
         </div>

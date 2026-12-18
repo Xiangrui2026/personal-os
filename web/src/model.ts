@@ -69,7 +69,7 @@ export type Snapshot = {
   demo: boolean;
 };
 export type Config = {
-  provider: "deepseek" | "openai" | "custom";
+  provider: "deepseek" | "openai" | "custom" | "anthropic";
   model: string;
   visionModel?: string;
   base: string;
@@ -77,7 +77,19 @@ export type Config = {
   autoReview: boolean;
   dailyPrompt: string;
 };
+export type Profile = Pick<Config, "provider" | "model" | "base"> & {
+  id: string;
+  label: string;
+  key?: string;
+};
+export type Selection = { profile: string; model: string };
+export type Routing = {
+  profiles: Profile[];
+  routes: Record<string, Selection>;
+  revision: string;
+};
 export type Settings = {
+  models?: Routing;
   configured: boolean;
   dailyInstruction: string;
   config: Config;

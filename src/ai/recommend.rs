@@ -60,7 +60,7 @@ async fn ranked(s: &App, id: &str, list: &Shortlist<'_>, force: bool) -> Result<
     {
         return Ok(picks);
     }
-    let answer = complete(s, id, INSTRUCTION, &data).await?;
+    let answer = complete(s, id, Feature::Recommend, INSTRUCTION, &data).await?;
     let picks = parse(&answer, list).ok_or(INVALID)?;
     remember(s, id, "recommend", &sig, &json!(picks))?;
     Ok(picks)
@@ -232,6 +232,7 @@ mod tests {
             config: Config::default(),
             key: "demo-key".into(),
             remove: false,
+            models: None,
         };
         update(State(s.clone()), user("alice"), Json(settings))
             .await

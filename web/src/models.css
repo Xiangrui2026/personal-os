@@ -1,0 +1,138 @@
+.model-hub {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.model-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.model-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.6;
+  margin: 0 0 2px;
+}
+.model-heading h3 svg {
+  width: 18px;
+  color: var(--blue);
+}
+.model-heading .btn {
+  white-space: nowrap;
+  color: var(--blue);
+  background: var(--soft);
+  border-color: transparent;
+}
+.model-hub small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.model-matrix,
+.model-account {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  min-width: 0;
+}
+.model-account summary {
+  padding: 13px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+}
+.model-account summary span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-account[open] summary svg {
+  transform: rotate(180deg);
+}
+.model-account > .fields {
+  padding: 4px 16px 16px;
+  align-items: stretch;
+}
+.model-account .danger {
+  justify-self: start;
+}
+.model-task,
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.model-grid label,
+.model-task input,
+.model-task select {
+  min-width: 0;
+  width: 100%;
+}
+.model-task {
+  grid-template-columns: minmax(92px, 0.8fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+  padding: 10px 14px;
+}
+.model-task:first-child {
+  border-radius: 12px 12px 0 0;
+}
+.model-task:last-child {
+  border-radius: 0 0 12px 12px;
+}
+.model-task + .model-task {
+  border-top: 1px solid #edf0f5;
+}
+.model-task span {
+  display: grid;
+  font-weight: 550;
+  font-size: 13px;
+}
+.model-task small {
+  font-size: 11px;
+  font-weight: 400;
+}
+.model-task[data-active="true"] {
+  background: #f2f6ff;
+  color: #214fbd;
+}
+.model-task input,
+.model-task select {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 7px 9px;
+  background: white;
+}
+@media (max-width: 600px) {
+  .model-task {
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .model-task > span {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .model-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-heading .btn {
+    padding: 8px;
+    flex-shrink: 0;
+  }
+  .model-account > .fields {
+    padding: 4px 12px 12px;
+  }
+  .model-task select,
+  .model-task input {
+    min-height: 42px;
+  }
+}
