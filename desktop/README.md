@@ -10,7 +10,7 @@
 
 ## 复盘草稿
 
-在「复盘草稿」选日期，点击「上传草稿」从文件对话框选一份 PDF、JPEG、PNG 或 WebP。单个文件不超过 16 MiB。点「原文件」选择保存位置。只有登录后的草稿页可使用这两个对话框，退出或切换账号会取消操作。草稿与 Vault 同步相互独立，详见 [iPad 快捷指令和识别说明](https://github.com/Xiangrui2026/personal-os/blob/main/docs/ipad-shortcuts.md)。
+在「复盘草稿」选日期，点击「上传草稿」从文件对话框选一份 PDF、JPEG、PNG 或 WebP。单份 PDF 最多 50 页、100 MiB，单张图片最多 16 MiB。点「原文件」选择保存位置。只有登录后的草稿页可使用这两个对话框，退出或切换账号会取消操作。草稿与 Vault 同步相互独立，详见 [iPad 快捷指令和识别说明](https://github.com/Xiangrui2026/personal-os/blob/main/docs/ipad-shortcuts.md)。
 
 ## 管理 Obsidian
 

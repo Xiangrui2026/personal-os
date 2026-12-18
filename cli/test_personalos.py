@@ -102,6 +102,34 @@ class Contract(unittest.TestCase):
             with self.assertRaises(cli.Problem):
                 cli.run(self.uploader, args)
 
+    def test_large_pdf_is_streamed_and_size_checked_before_sending(self):
+        from unittest.mock import Mock
+
+        client = Mock()
+
+        def send(path, stream, *, upload_size):
+            self.assertEqual(path, "drafts?date=2024-03-01")
+            self.assertEqual(upload_size, 100 * 1024 * 1024)
+            self.assertEqual(stream.read(5), b"%PDF-")
+            return {"pages": 50}
+
+        client.call.side_effect = send
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "big.pdf"
+            args = self.parse.parse_args(["upload", str(file), "--date", "2024-03-01"])
+            with file.open("wb") as handle:
+                handle.write(b"%PDF-1.4")
+                handle.truncate(100 * 1024 * 1024)
+            self.assertEqual(cli.run(client, args)["pages"], 50)
+            self.assertTrue(client.call.call_args.args[1].closed)
+            for prefix, limit in [(b"%PDF-1.4", 100), (b"\x89PNG", 16)]:
+                with file.open("wb") as handle:
+                    handle.write(prefix)
+                    handle.truncate(limit * 1024 * 1024 + 1)
+                with self.assertRaisesRegex(cli.Problem, "100 MiB"):
+                    cli.run(client, args)
+            client.call.assert_called_once()
+
     def execute(self, *argv):
         return cli.run(self.client, self.parse.parse_args(argv))
 

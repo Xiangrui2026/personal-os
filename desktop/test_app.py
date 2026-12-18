@@ -294,14 +294,22 @@ class DesktopTest(unittest.TestCase):
             self.wait(lambda: prompt.called)
             self.wait(lambda: Fixture.received == PAPER)
             prompt.assert_called_once()
-            oversize = self.root / "oversize.pdf"
+            oversize = self.root / "oversize.PDF"
             with oversize.open("wb") as f:
+                f.truncate(100 * 1024 * 1024)
+            prompt.return_value = (str(oversize), "")
+            self.assertEqual(choose(mode, [], ["application/pdf"]), [str(oversize)])
+            with oversize.open("ab") as f:
+                f.write(b"x")
+            photo = self.root / "oversize.jpg"
+            with photo.open("wb") as f:
                 f.truncate(16 * 1024 * 1024 + 1)
             for selected in (
                 "",
                 str(self.root),
                 str(self.root / "prefs.ini"),
                 str(oversize),
+                str(photo),
             ):
                 prompt.return_value = (selected, "")
                 self.assertEqual(choose(mode, [], ["application/pdf"]), [])

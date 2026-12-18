@@ -89,18 +89,21 @@ class WorkspacePage(QWebEnginePage):
         if not selected or self.draft_session() != session:
             return []
         path = Path(selected)
+        limit = (100 if path.suffix.lower() == ".pdf" else 16) * 1024 * 1024
         try:
             if (
                 path.is_absolute()
                 and path.suffix.lower() in DRAFT_EXTENSIONS
                 and not path.is_symlink()
                 and path.is_file()
-                and 0 < path.stat().st_size <= 16 * 1024 * 1024
+                and 0 < path.stat().st_size <= limit
             ):
                 return [str(path)]
         except OSError:
             pass
-        self.file_warning.emit("请选择 16 MiB 以内的 PDF、JPEG、PNG 或 WebP 文件。")
+        self.file_warning.emit(
+            "请选择 100 MiB、50 页以内的 PDF，或 16 MiB 以内的 JPEG、PNG、WebP 图片。"
+        )
         return []
 
     def javaScriptConsoleMessage(self, level, message, line_number, source_id):

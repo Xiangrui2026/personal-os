@@ -40,8 +40,8 @@ class Client:
         self._token = token
         self._http = urllib.request.build_opener(NoRedirect)
 
-    def call(self, path: str, data=None):
-        file_upload = isinstance(data, bytes)
+    def call(self, path: str, data=None, *, upload_size: int | None = None):
+        file_upload = upload_size is not None
         body = (
             data
             if file_upload
@@ -64,8 +64,10 @@ class Client:
                 "User-Agent": "PersonalOS-CLI/1",
             },
         )
+        if file_upload:
+            req.add_header("Content-Length", str(upload_size))
         try:
-            with self._http.open(req, timeout=180 if file_upload else 30) as response:
+            with self._http.open(req, timeout=600 if file_upload else 30) as response:
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             # HTTPError also owns the response stream. Close it before reporting JSON.
@@ -77,7 +79,7 @@ class Client:
                 409: "Board has changed. Read it again before retrying.",
                 413: "The request exceeds the server size limit.",
                 415: "Upload a PDF, JPEG, PNG or WebP file.",
-                422: "This file cannot be read or has more than 12 pages."
+                422: "This file cannot be read or has more than 50 pages."
                 if file_upload
                 else "The server rejected invalid workspace data.",
                 429: "Another request is in progress. Try again shortly.",
@@ -363,7 +365,9 @@ def parser():
         return cmd
 
     command(
-        "upload", "Upload a scratch page or PDF for review", dated=True
+        "upload",
+        "Upload a PDF (100 MiB, 50 pages) or image (16 MiB) for review",
+        dated=True,
     ).add_argument("file", type=Path)
     for name in READ:
         command(name, "Read " + name)
@@ -429,17 +433,21 @@ def run(client, args):
     cmd = args.command
     day = getattr(args, "date", None) or today()
     if cmd == "upload":
-        limit = 16 * 1024 * 1024
         try:
             if not args.file.is_file():
                 raise Problem("Choose a regular file to upload.")
             with args.file.open("rb") as source:
-                body = source.read(limit + 1)
+                size = os.fstat(source.fileno()).st_size
+                pdf = source.read(5) == b"%PDF-"
+                limit = (100 if pdf else 16) * 1024 * 1024
+                if not 0 < size <= limit:
+                    raise Problem(
+                        "Choose a nonempty PDF (up to 100 MiB and 50 pages) or image (up to 16 MiB)."
+                    )
+                source.seek(0)
+                return client.call("drafts?date=" + day, source, upload_size=size)
         except OSError:
             raise Problem("Cannot read the selected file.") from None
-        if not body or len(body) > limit:
-            raise Problem("Choose a nonempty file no larger than 16 MiB.")
-        return client.call("drafts?date=" + day, body)
     if cmd == "daily":
         return client.call("daily?date=" + day)
     if cmd == "reviews":
