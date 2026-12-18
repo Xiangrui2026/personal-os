@@ -7,10 +7,13 @@ on:
       - '.github/workflows/android-workspace.yml'
       - 'checks/android_emulator.sh'
       - 'checks/android_fixture.py'
+      - 'checks/draft_pdf.py'
       - 'checks/android_workspace.py'
       - 'mobile/**'
       - 'web/src/Phone*.tsx'
       - 'web/src/phone.css'
+      - 'web/src/Drafts.tsx'
+      - 'web/src/drafts.css'
 permissions:
   contents: read
 jobs:
@@ -69,6 +72,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Build the web workspace and debug-only Rust server
+        # Keep demo mode and its account checks. Optimize the image and PDF
+        # loops so the worker can use the same CPU budget as production.
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+          CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
           rustup toolchain install 1.98.0 --profile minimal
           cargo +1.98.0 build --locked
