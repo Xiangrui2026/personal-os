@@ -309,8 +309,13 @@ footer,
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior-y: contain;
   z-index: 10;
   padding: 0 16px;
+}
+.sidebar::-webkit-scrollbar {
+  display: none;
 }
 .brandline {
   padding: 24px 8px 20px;
@@ -383,6 +388,29 @@ nav button em {
 }
 .account button {
   margin-left: auto;
+}
+@media (min-width: 901px) and (max-height: 889px) {
+  .sidebar .brandline {
+    padding-block: 18px 10px;
+  }
+  .sidebar nav section {
+    margin: 10px 0 clamp(12px, 6vh - 30px, 23px);
+  }
+  .sidebar nav small {
+    margin-bottom: 5px;
+  }
+  .sidebar nav button,
+  .sidebar .side-bottom > button {
+    height: clamp(34px, 5vh, 42px);
+    margin-bottom: 2px;
+  }
+  .sidebar .side-bottom {
+    padding-top: 0;
+  }
+  .sidebar .account {
+    padding-block: 12px;
+    margin-top: 8px;
+  }
 }
 main {
   margin-left: var(--sidebar);

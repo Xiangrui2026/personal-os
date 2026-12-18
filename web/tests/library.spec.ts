@@ -57,7 +57,19 @@ test("reading library keeps Markdown, searches notes and opens a mobile detail",
   await p.getByLabel("搜索文献与书籍").fill("");
   await expect(p.locator(".lib-hit").first()).toBeVisible();
   await expect(p.getByRole("button", { name: /透过冰晶/ })).toBeVisible();
+  const sidebar = p.locator(".sidebar");
+  for (const height of [720, 800]) {
+    await p.setViewportSize({ width: 1280, height });
+    expect(
+      await sidebar.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBe(0);
+  }
   if (!process.env.CI) await p.screenshot({ path: "test-results/library.png" });
+  await p.setViewportSize({ width: 1152, height: 520 });
+  await expect(sidebar).toHaveCSS("scrollbar-width", "none");
+  const logout = sidebar.getByRole("button", { name: "退出登录" });
+  await logout.focus();
+  await expect(logout).toBeInViewport();
   await p.setViewportSize({ width: 375, height: 800 });
   await p.reload();
   await p.getByRole("button", { name: /Raman spectroscopy/ }).click();
