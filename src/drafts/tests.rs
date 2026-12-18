@@ -1,7 +1,7 @@
 use super::*;
 use crate::auth::User;
 use axum::{
-    body::{Body, to_bytes},
+    body::{Body, Bytes, to_bytes},
     http::Request as Http,
 };
 use std::io::Cursor;
@@ -228,7 +228,14 @@ async fn rejects_malformed_inputs_without_leaving_orphans() {
     for (bytes, want) in [
         (b"path.svg".to_vec(), Status::UNSUPPORTED_MEDIA_TYPE),
         (b"%PDF-1.3 broken".to_vec(), Status::UNPROCESSABLE_ENTITY),
-        (vec![1; media::MAX_UPLOAD + 1], Status::PAYLOAD_TOO_LARGE),
+        (
+            {
+                let mut png = photo();
+                png.resize(16 * 1024 * 1024 + 1, 0);
+                png
+            },
+            Status::PAYLOAD_TOO_LARGE,
+        ),
     ] {
         assert_eq!(
             request(&s, "POST", "/api/drafts", "", "application/pdf", bytes)
@@ -258,6 +265,10 @@ async fn rejects_malformed_inputs_without_leaving_orphans() {
 
 // A tiny PDF with a colored rectangle, no external fixtures or fonts.
 fn pdf(count: usize) -> Vec<u8> {
+    padded_pdf(count, 0)
+}
+
+fn padded_pdf(count: usize, padding: usize) -> Vec<u8> {
     let children = (0..count)
         .map(|i| format!("{} 0 R", 4 + i))
         .collect::<Vec<_>>()
@@ -271,6 +282,7 @@ fn pdf(count: usize) -> Vec<u8> {
         objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 30] /Contents 3 0 R /Resources << >> >>".to_owned());
     }
     let mut text = "%PDF-1.4\n".to_owned();
+    text.extend(std::iter::repeat_n(' ', padding));
     let mut offsets = String::new();
     for (i, object) in objects.iter().enumerate() {
         offsets.push_str(&format!("{:010} 00000 n \n", text.len()));
@@ -284,10 +296,153 @@ fn pdf(count: usize) -> Vec<u8> {
 
 #[tokio::test]
 async fn pdf_renders_each_page_and_limits_count() {
-    assert!(media::prepare(&pdf(13)).await.is_err());
-    let pages = media::prepare(&pdf(2)).await.unwrap();
-    assert_eq!(pages.len(), 2);
-    let page = image::load_from_memory(&pages[0]).unwrap().into_rgb8();
+    let s = crate::service(true, ":memory:").unwrap();
+    let send = |count| request(&s, "POST", "/api/drafts", "", "application/pdf", pdf(count));
+    assert_eq!(send(51).await.0, Status::UNPROCESSABLE_ENTITY);
+    let (status, receipt) = send(2).await;
+    assert_eq!(status, Status::CREATED);
+    let receipt: Value = serde_json::from_slice(&receipt).unwrap();
+    assert_eq!(receipt["pages"], 2);
+    let (_, image) = store::blob(&s, "local-test", receipt["id"].as_str().unwrap(), 1, 0).unwrap();
+    let page = image::load_from_memory(&image).unwrap().into_rgb8();
     assert_eq!(page.width(), 1800);
     assert!(page.pixels().any(|p| p.0[0] > 200 && p.0[1] < 40));
+}
+
+#[tokio::test]
+async fn multi_piece_originals_and_legacy_files_download_unchanged() {
+    let s = crate::service(true, ":memory:").unwrap();
+    let raw = padded_pdf(1, 2 * upload::CHUNK);
+    let (status, body) = request(
+        &s,
+        "POST",
+        "/api/drafts",
+        "",
+        "application/octet-stream",
+        raw.clone(),
+    )
+    .await;
+    assert_eq!(status, Status::CREATED);
+    let receipt: Value = serde_json::from_slice(&body).unwrap();
+    let id = receipt["id"].as_str().unwrap();
+    let url = format!("/api/drafts/{id}/original");
+    let owner = "local-test";
+    assert_eq!(request(&s, "GET", &url, "", "", vec![]).await.1, raw);
+    let parts: u32 =
+        s.db.run(|c| {
+            c.query_row(
+                "SELECT COUNT(*) FROM draft_blobs WHERE draft=? AND page=0",
+                [id],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(parts, 3);
+    assert_eq!(original_access(&s, id, "other").await, Status::NOT_FOUND);
+    assert_eq!(
+        request(
+            &s,
+            "GET",
+            &format!("/api/drafts/{id}/pages/0/clips/1"),
+            "",
+            "",
+            vec![]
+        )
+        .await
+        .0,
+        Status::NOT_FOUND
+    );
+    // Replacing a part with another valid part must fail authentication.
+    let wrong = store::encrypt(&s, owner, id, 0, 2, &raw[..upload::CHUNK]).unwrap();
+    s.db.run(|c| {
+        c.execute(
+            "UPDATE draft_blobs SET sealed=? WHERE draft=? AND page=0 AND part=1",
+            rusqlite::params![wrong, id],
+        )
+    })
+    .unwrap();
+    let response = original(State(s.clone()), account(owner), Path(id.into()))
+        .await
+        .unwrap();
+    assert!(to_bytes(response.into_body(), raw.len()).await.is_err());
+    let legacy = store::encrypt(&s, owner, id, 0, 0, &raw).unwrap();
+    s.db.run(|c| {
+        c.execute(
+            "DELETE FROM draft_blobs WHERE draft=? AND page=0 AND part>0",
+            [id],
+        )?;
+        c.execute(
+            "UPDATE draft_blobs SET sealed=? WHERE draft=? AND page=0",
+            rusqlite::params![legacy, id],
+        )
+    })
+    .unwrap();
+    assert_eq!(request(&s, "GET", &url, "", "", vec![]).await.1, raw);
+}
+
+#[tokio::test]
+async fn aborted_bodies_and_over_limit_reports_leave_nothing() {
+    let s = crate::service(true, ":memory:").unwrap();
+    let mut first = vec![0; upload::CHUNK];
+    first[..5].copy_from_slice(b"%PDF-");
+    let chunks = tokio_stream::iter([
+        Ok(Bytes::from(first)),
+        Err(std::io::Error::other("cancelled")),
+    ]);
+    let req = Http::post("/api/drafts")
+        .body(Body::from_stream(chunks))
+        .unwrap();
+    assert_eq!(
+        upload::receive(&s, "local-test", req).await.err(),
+        Some(Status::BAD_REQUEST)
+    );
+    let req = Http::post("/api/drafts")
+        .header("Content-Length", 100 * 1024 * 1024 + 1)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        upload::receive(&s, "local-test", req).await.err(),
+        Some(Status::PAYLOAD_TOO_LARGE)
+    );
+    let count: i32 =
+        s.db.run(|c| {
+            c.query_row(
+                "SELECT (SELECT COUNT(*) FROM drafts) + (SELECT COUNT(*) FROM draft_blobs)",
+                [],
+                |r| r.get(0),
+            )
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn two_full_documents_fit_the_day_and_overflow_rolls_back() {
+    let s = crate::service(true, ":memory:").unwrap();
+    let owner = "local-test";
+    let jpeg = media::encode(&image::RgbImage::new(4, 4)).unwrap();
+    for (i, count) in [50, 50, 1].into_iter().enumerate() {
+        let req = Http::post("/api/drafts")
+            .body(Body::from(padded_pdf(count, i)))
+            .unwrap();
+        let mut doc = upload::receive(&s, owner, req).await.unwrap();
+        for _ in 0..count {
+            doc.preview(&s, owner, &jpeg).unwrap();
+        }
+        if count == 50 {
+            assert_eq!(
+                doc.preview(&s, owner, &jpeg),
+                Err(Status::UNPROCESSABLE_ENTITY)
+            );
+        }
+        let outcome = store::insert(&s, owner, today(), &mut doc);
+        if i < 2 {
+            outcome.unwrap()
+        } else {
+            assert_eq!(outcome, Err(Status::INSUFFICIENT_STORAGE))
+        }
+    }
+    let list = store::list(&s, owner, today()).unwrap();
+    assert_eq!(list["history"][0]["pages"], 100);
+    assert_eq!(list["drafts"].as_array().unwrap().len(), 2);
 }

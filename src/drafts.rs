@@ -5,6 +5,7 @@ mod notes;
 mod recognition;
 mod store;
 mod transcription;
+mod upload;
 pub(crate) use notes::{acknowledge, append_material, dirty_days, revision, summary};
 pub(crate) use recognition::process;
 #[cfg(test)]
@@ -17,8 +18,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Query, Request, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderValue, header},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -26,7 +26,6 @@ use axum::{
 use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 pub fn routes() -> Router<App> {
@@ -61,40 +60,6 @@ impl Date {
     }
 }
 
-async fn file(req: Request) -> Result<Bytes> {
-    let multipart = req
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.starts_with("multipart/form-data"));
-    let bytes = if multipart {
-        let mut form = Multipart::from_request(req, &())
-            .await
-            .map_err(|_| Status::BAD_REQUEST)?;
-        let field = form
-            .next_field()
-            .await
-            .map_err(|e| e.status())?
-            .ok_or(Status::BAD_REQUEST)?;
-        if field.name() != Some("file") {
-            return Err(Status::BAD_REQUEST);
-        }
-        let data = field.bytes().await.map_err(|e| e.status())?;
-        if form.next_field().await.map_err(|e| e.status())?.is_some() {
-            return Err(Status::BAD_REQUEST);
-        }
-        data
-    } else {
-        Bytes::from_request(req, &())
-            .await
-            .map_err(|e| e.status())?
-    };
-    if bytes.len() > media::MAX_UPLOAD {
-        return Err(Status::PAYLOAD_TOO_LARGE);
-    }
-    Ok(bytes)
-}
-
 async fn upload(
     State(s): State<App>,
     user: User,
@@ -109,23 +74,24 @@ async fn upload(
         .media
         .try_acquire()
         .map_err(|_| Status::TOO_MANY_REQUESTS)?;
-    let raw = tokio::time::timeout(Duration::from_secs(90), file(req))
+    let owner = &user.sub;
+    let mut doc = tokio::time::timeout(Duration::from_secs(600), upload::receive(&s, owner, req))
         .await
         .map_err(|_| Status::REQUEST_TIMEOUT)??;
-    let mime = media::format(&raw).ok_or(Status::UNSUPPORTED_MEDIA_TYPE)?;
-    let digest = Sha256::digest(&raw);
-    let owner = &user.sub;
-    if let Some((id, pages)) = store::find(&s, owner, date, &digest)? {
+    if let Some((id, pages)) = store::find(&s, owner, date, &doc.digest)? {
         return Ok((
             Status::OK,
             Json(json!({"id":id,"date":date,"pages":pages,"duplicate":true})),
         ));
     }
-    let previews = media::prepare(&raw)
+    media::prepare(&s, owner, &mut doc).await?;
+    let pages = doc.pages;
+    let id = doc.id.clone();
+    let app = s.clone();
+    let account = user.sub;
+    tokio::task::spawn_blocking(move || store::insert(&app, &account, date, &mut doc))
         .await
-        .map_err(|_| Status::UNPROCESSABLE_ENTITY)?;
-    let pages = previews.len();
-    let id = store::insert(&s, owner, date, mime, &digest, &raw, previews)?;
+        .map_err(|_| Status::INTERNAL_SERVER_ERROR)??;
     Ok((
         Status::CREATED,
         Json(json!({"id":id,"date":date,"pages":pages,"duplicate":false})),
@@ -140,14 +106,21 @@ async fn remove(State(s): State<App>, user: User, Path(id): Path<String>) -> Res
     Ok(Status::NO_CONTENT)
 }
 async fn original(State(s): State<App>, user: User, Path(id): Path<String>) -> Result<Response> {
-    let (mime, data) = store::blob(&s, &user.sub, &id, 0, 0)?;
+    let (mime, size, data) = store::original(s, user.sub, id.clone())?;
     let ext = match mime.as_str() {
         "application/pdf" => "pdf",
         "image/png" => "png",
         "image/webp" => "webp",
         _ => "jpg",
     };
-    let mut response = ([(header::CONTENT_TYPE, mime)], data).into_response();
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CONTENT_LENGTH, size.to_string()),
+        ],
+        data,
+    )
+        .into_response();
     response.headers_mut().insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&format!("attachment; filename=\"draft-{id}.{ext}\""))

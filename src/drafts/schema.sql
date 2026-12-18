@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS draft_pages (
     markdown TEXT, ideas TEXT NOT NULL DEFAULT '[]', error TEXT,
     PRIMARY KEY (draft,page)
 );
--- (0,0) is the original, (page,0) a normalized page, (page,part) a clip.
+-- (0,part) stores original chunks in order. Legacy originals occupy (0,0).
+-- (page,0) is a normalized page, (page,part) a clip.
 CREATE TABLE IF NOT EXISTS draft_blobs (
     draft TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
     page INTEGER NOT NULL, part INTEGER NOT NULL, sealed BLOB NOT NULL,

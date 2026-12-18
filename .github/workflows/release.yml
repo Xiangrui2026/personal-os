@@ -2,7 +2,7 @@ name: Web and server
 on:
   push:
     branches: [main]
-    paths: ['cli/**', 'src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
+    paths: ['checks/draft_pdf.py', 'cli/**', 'src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -49,6 +49,8 @@ jobs:
           sudo apt-get install -y musl-tools
           rustup toolchain install 1.98.0 --profile minimal --target x86_64-unknown-linux-musl
           cargo +1.98.0 build --release --locked --target x86_64-unknown-linux-musl
+      - name: Render a 50-page 100 MiB PDF with the production memory limit
+        run: python3 checks/draft_pdf.py target/x86_64-unknown-linux-musl/release/personal-os
       - uses: actions/upload-artifact@v4
         with:
           name: linux

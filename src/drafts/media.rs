@@ -1,5 +1,6 @@
 //! The web process never decodes an untrusted image or PDF. A short-lived copy
 //! of the binary receives just the document on stdin and emits bounded JPEG pages.
+use super::{App, Status, upload::Document};
 use anyhow::{Result, bail, ensure};
 use hayro::{
     PixmapSettings, RenderCache, hayro_syntax::Pdf, render, vello_cpu::color::palette::css::WHITE,
@@ -9,10 +10,18 @@ use image::{
 };
 use std::io::{Cursor, Read, Write};
 
-pub const MAX_UPLOAD: usize = 16 * 1024 * 1024;
-const MAX_PAGES: usize = 12;
-const PAGE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+pub(super) const MAX_PAGES: u32 = 50;
+pub(super) const PAGE_BYTES: usize = 2 * 1024 * 1024;
 const EDGE: u32 = 1800;
+
+pub fn limit(mime: &str) -> usize {
+    if mime == "application/pdf" {
+        MAX_UPLOAD
+    } else {
+        16 * 1024 * 1024
+    }
+}
 
 pub fn format(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"%PDF-") {
@@ -69,17 +78,12 @@ fn photo(data: Vec<u8>) -> Result<Vec<u8>> {
     encode(&image.into_rgb8())
 }
 
-fn raster(data: Vec<u8>, out: &mut impl Write) -> Result<()> {
-    ensure!(!data.is_empty() && data.len() <= MAX_UPLOAD);
-    let mut push = |bytes: Vec<u8>| -> Result<()> {
-        out.write_all(&(bytes.len() as u32).to_be_bytes())?;
-        out.write_all(&bytes)?;
-        Ok(())
-    };
+fn raster(data: Vec<u8>, mut push: impl FnMut(Vec<u8>) -> Result<()>) -> Result<()> {
+    ensure!(!data.is_empty() && data.len() <= limit(format(&data).unwrap_or("")));
     match format(&data) {
         Some("application/pdf") => {
             let pdf = Pdf::new(data).map_err(|_| anyhow::anyhow!("invalid PDF"))?;
-            ensure!((1..=MAX_PAGES).contains(&pdf.pages().len()));
+            ensure!((1..=MAX_PAGES as usize).contains(&pdf.pages().len()));
             for page in pdf.pages().iter() {
                 let (w, h) = page.render_dimensions();
                 ensure!(
@@ -117,7 +121,10 @@ fn raster(data: Vec<u8>, out: &mut impl Write) -> Result<()> {
 pub fn worker() -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        for (kind, value) in [(libc::RLIMIT_AS, 160 * 1024 * 1024), (libc::RLIMIT_CPU, 30)] {
+        for (kind, value) in [
+            (libc::RLIMIT_AS, 216 * 1024 * 1024),
+            (libc::RLIMIT_CPU, 120),
+        ] {
             let lim = libc::rlimit {
                 rlim_cur: value,
                 rlim_max: value,
@@ -126,57 +133,87 @@ pub fn worker() -> Result<()> {
             ensure!(unsafe { libc::setrlimit(kind, &lim) } == 0);
         }
     }
-    let mut data = Vec::new();
+    // When launched by the service, reserve exactly the expected input size.
+    // The standalone command also accepts stdin without a length argument.
+    let size = std::env::args()
+        .nth(2)
+        .map(|s| s.parse::<usize>())
+        .transpose()?
+        .unwrap_or(MAX_UPLOAD);
+    ensure!(size <= MAX_UPLOAD);
+    let mut data = Vec::with_capacity(size + 1);
     std::io::stdin()
         .lock()
-        .take((MAX_UPLOAD + 1) as u64)
+        .take((size + 1) as u64)
         .read_to_end(&mut data)?;
-    raster(data, &mut std::io::stdout().lock())
-}
-
-fn frames(mut bytes: &[u8]) -> Result<Vec<&[u8]>> {
-    let mut pages = Vec::new();
-    while !bytes.is_empty() {
-        ensure!(bytes.len() >= 4 && pages.len() < MAX_PAGES);
-        let size = u32::from_be_bytes(bytes[..4].try_into()?) as usize;
-        ensure!(size <= PAGE_BYTES && size > 0 && bytes.len() >= size + 4);
-        let page = &bytes[4..size + 4];
-        ensure!(format(page) == Some("image/jpeg"));
-        pages.push(page);
-        bytes = &bytes[4 + size..];
-    }
-    ensure!(!pages.is_empty());
-    Ok(pages)
+    ensure!(data.len() <= size);
+    let mut out = std::io::stdout().lock();
+    raster(data, |bytes| {
+        out.write_all(&(bytes.len() as u32).to_be_bytes())?;
+        out.write_all(&bytes)?;
+        Ok(())
+    })?;
+    out.write_all(&0u32.to_be_bytes())?;
+    out.flush()?;
+    Ok(())
 }
 
 #[cfg(not(test))]
-async fn run(data: &[u8]) -> Result<Vec<u8>> {
+async fn run(s: &App, owner: &str, doc: &mut Document) -> crate::db::Result<()> {
     use std::process::Stdio;
-    use tokio::io::AsyncWriteExt;
-    let mut child = tokio::process::Command::new(std::env::current_exe()?)
-        .arg("--render-draft")
-        .env_clear()
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const BAD: Status = Status::UNPROCESSABLE_ENTITY;
+    let mut child = tokio::process::Command::new(
+        std::env::current_exe().map_err(|_| Status::INTERNAL_SERVER_ERROR)?,
+    )
+    .arg("--render-draft")
+    .arg(doc.size.to_string())
+    .env_clear()
+    .kill_on_drop(true)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .map_err(|_| Status::INTERNAL_SERVER_ERROR)?;
     let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(data).await?;
+    for chunk in doc.original(s, owner)? {
+        stdin.write_all(&chunk?).await.map_err(|_| BAD)?;
+    }
     drop(stdin);
-    let output = child.wait_with_output().await?;
-    ensure!(output.status.success());
-    Ok(output.stdout)
+    let mut stdout = child.stdout.take().unwrap();
+    loop {
+        let size = stdout.read_u32().await.map_err(|_| BAD)? as usize;
+        if size == 0 {
+            break;
+        }
+        if size > PAGE_BYTES {
+            return Err(BAD);
+        }
+        let mut bytes = vec![0; size];
+        stdout.read_exact(&mut bytes).await.map_err(|_| BAD)?;
+        doc.preview(s, owner, &bytes)?;
+    }
+    if doc.pages == 0 || !child.wait().await.map_err(|_| BAD)?.success() {
+        return Err(BAD);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
-async fn run(data: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    raster(data.to_vec(), &mut out)?;
-    Ok(out)
+async fn run(s: &App, owner: &str, doc: &mut Document) -> crate::db::Result<()> {
+    let mut raw = Vec::with_capacity(doc.size);
+    for piece in doc.original(s, owner)? {
+        raw.extend_from_slice(&piece?);
+    }
+    raster(raw, |page| {
+        doc.preview(s, owner, &page)
+            .map_err(|_| anyhow::anyhow!("invalid preview"))
+    })
+    .map_err(|_| Status::UNPROCESSABLE_ENTITY)
 }
 
-pub async fn prepare(data: &[u8]) -> Result<Vec<Vec<u8>>> {
-    let output = tokio::time::timeout(std::time::Duration::from_secs(85), run(data)).await??;
-    Ok(frames(&output)?.into_iter().map(<[u8]>::to_vec).collect())
+pub(super) async fn prepare(s: &App, owner: &str, doc: &mut Document) -> crate::db::Result<()> {
+    tokio::time::timeout(std::time::Duration::from_secs(320), run(s, owner, doc))
+        .await
+        .map_err(|_| Status::REQUEST_TIMEOUT)?
 }
