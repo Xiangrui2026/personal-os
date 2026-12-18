@@ -8,14 +8,14 @@ use crate::{
     model::{Importance, plain, today},
 };
 use axum::{Json, extract::State, http::HeaderMap, response::Response};
-use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::NaiveDate;
-use reqwest::{Client, Url};
+use multi_llm_lib::{Event, Input, Kind, Model, Options};
+use reqwest::Client;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{net::IpAddr, time::Duration};
+use std::time::Duration;
 const BAD: Status = Status::BAD_REQUEST;
 const FAIL: Status = Status::BAD_GATEWAY;
 const INVALID: Status = Status::UNPROCESSABLE_ENTITY;
@@ -90,7 +90,7 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
     if cfg.provider != "custom" {
         cfg.base.clear()
     }
-    let _ = endpoint(&cfg)?;
+    endpoint(&cfg)?;
     let key = if u.key.is_empty() && old.provider == cfg.provider && old.base == cfg.base {
         previous
     } else {
@@ -124,65 +124,16 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
     Ok(Status::NO_CONTENT)
 }
 
-fn endpoint(cfg: &Config) -> Result<Url> {
-    let base = match cfg.provider.as_str() {
-        "deepseek" => "https://api.deepseek.com",
-        "openai" => "https://api.openai.com/v1",
-        "custom" => cfg.base.trim_end_matches('/'),
-        _ => return Err(BAD),
-    };
-    let url = Url::parse(&format!("{base}/chat/completions")).map_err(|_| BAD)?;
-    if base.len() > 1024
-        || url.scheme() != "https"
-        || url.domain().is_none()
-        || url.port().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
+fn endpoint(cfg: &Config) -> Result<()> {
+    if !matches!(
+        cfg.provider.as_str(),
+        "deepseek" | "openai" | "custom" | "anthropic"
+    ) {
         return Err(BAD);
     }
-    Ok(url)
-}
-fn public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, ..] = ip.octets();
-            !ip.is_private()
-                && !ip.is_loopback()
-                && !ip.is_link_local()
-                && !ip.is_documentation()
-                && a != 0
-                && a < 224
-                && !(a == 100 && (64..=127).contains(&b))
-                && !(a == 192 && b == 0)
-                && !(a == 198 && (18..=19).contains(&b))
-        }
-        IpAddr::V6(ip) => {
-            let [a, b, ..] = ip.segments();
-            (0x2000..0x4000).contains(&a)
-                && a != 0x2002
-                && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
-        }
-    }
-}
-async fn custom(url: &Url) -> Result<Client> {
-    let host = url.domain().ok_or(BAD)?;
-    let addrs: Vec<_> =
-        tokio::time::timeout(Duration::from_secs(6), tokio::net::lookup_host((host, 443)))
-            .await
-            .map_err(|_| FAIL)?
-            .map_err(|_| FAIL)?
-            .collect();
-    if addrs.is_empty() || addrs.iter().any(|a| !public(a.ip())) {
-        return Err(BAD);
-    }
-    // Bind the checked IPs to this request. Never follow a redirect with the API key.
-    client()
-        .resolve_to_addrs(host, &addrs)
-        .build()
-        .map_err(|_| FAIL)
+    multi_llm_lib::endpoints::normalize(&cfg.provider, &cfg.base)
+        .map(|_| ())
+        .map_err(|_| BAD)
 }
 pub fn client() -> reqwest::ClientBuilder {
     Client::builder()
@@ -193,66 +144,74 @@ pub fn client() -> reqwest::ClientBuilder {
         .timeout(Duration::from_secs(210))
 }
 pub async fn complete(s: &App, id: &str, instruction: &str, input: &str) -> Result<String> {
-    request(s, id, instruction, Value::String(input.into()), false).await
+    request(s, id, instruction, input, None, false).await
 }
 pub async fn write(s: &App, id: &str, instruction: &str, input: &str) -> Result<String> {
-    request(s, id, instruction, Value::String(input.into()), true).await
+    request(s, id, instruction, input, None, true).await
 }
 pub async fn vision(s: &App, id: &str, page: &[u8]) -> Result<String> {
-    let image = format!("data:image/jpeg;base64,{}", STANDARD.encode(page));
-    let input = json!([
-        {"type":"text","text":"请按系统要求顺序转录这一页草稿，只输出 JSON。"},
-        {"type":"image_url","image_url":{"url":image}}
-    ]);
-    request(s, id, include_str!("prompts/drafts.md"), input, false).await
+    request(
+        s,
+        id,
+        include_str!("prompts/drafts.md"),
+        "请按系统要求顺序转录这一页草稿，只输出 JSON。",
+        Some(page),
+        false,
+    )
+    .await
 }
 async fn request(
     s: &App,
     id: &str,
     instruction: &str,
-    input: Value,
+    input: &str,
+    page: Option<&[u8]>,
     show_text: bool,
 ) -> Result<String> {
     let (cfg, key) = credentials(s, id)?;
     if key.is_empty() {
         return Err(Status::PRECONDITION_FAILED);
     }
-    if input.as_str().is_some_and(|text| text.len() > 400000) {
+    if input.len() > 400000 {
         return Err(Status::PAYLOAD_TOO_LARGE);
     }
     let _lock = s.calls.acquire().await.map_err(|_| FAIL)?;
-    let url = endpoint(&cfg)?;
-    #[cfg(test)]
-    let url = s.test_api.clone().unwrap_or(url);
-    let client = if cfg.provider == "custom" {
-        custom(&url).await?
-    } else {
-        s.ai.clone()
-    };
-    let model = if input.is_array() && !cfg.vision_model.trim().is_empty() {
+    let mut content = Input::text(input);
+    if let Some(image) = page {
+        content.push_jpeg(image)
+    }
+    let name = if page.is_some() && !cfg.vision_model.trim().is_empty() {
         cfg.vision_model.trim()
     } else {
         &cfg.model
     };
-    let mut payload = json!({"model":model,"stream":true,"messages":[{"role":"system","content":instruction},{"role":"user","content":input}]});
-    if cfg.provider == "deepseek" {
-        payload["thinking"] = json!({"type":"disabled"})
-    }
-    let res = client
-        .post(url)
-        .header("Accept", "text/event-stream")
-        .bearer_auth(key)
-        .json(&payload)
-        .send()
+    let model = Model::new(&cfg.provider, name, key, &cfg.base)
+        .map_err(|_| BAD)?
+        .with_builtin_pool(s.ai.clone());
+    #[cfg(test)]
+    let model = if let Some(url) = &s.test_api {
+        model.test_server(url.clone())
+    } else {
+        model
+    };
+    let mut count = 0;
+    let out = model
+        .send(instruction, content, &Options::default(), |event| {
+            let delta = match event {
+                Event::Receiving { delta, .. } => delta,
+                _ => String::new(),
+            };
+            count += delta.chars().count();
+            stream::progress(delta, count, show_text)
+        })
         .await
-        .map_err(|_| FAIL)?;
-    if res.status() == Status::TOO_MANY_REQUESTS {
-        return Err(Status::TOO_MANY_REQUESTS);
-    }
-    if !res.status().is_success() {
-        return Err(FAIL);
-    }
-    stream::read(res, show_text).await
+        .map_err(|err| match err.kind {
+            Kind::Http(429) => Status::TOO_MANY_REQUESTS,
+            Kind::InvalidOutput => INVALID,
+            Kind::Configuration => BAD,
+            _ => FAIL,
+        })?;
+    Ok(out.text.trim().to_owned())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -390,7 +349,7 @@ mod tests {
             "172.17.0.1",
             "fe80::1",
         ] {
-            assert!(!public(addr.parse().unwrap()))
+            assert!(!multi_llm_lib::endpoints::public(addr.parse().unwrap()))
         }
         for base in [
             "http://example.com",

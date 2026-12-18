@@ -1,6 +1,6 @@
 //! Server-sent events in both directions. A provider stream is never committed
 //! until it terminates cleanly. Only displayable Markdown is forwarded as text.
-use super::{FAIL, INVALID};
+
 use crate::{Status, db::Result};
 use axum::{
     Json,
@@ -65,108 +65,15 @@ pub async fn reply(
         .into_response()
 }
 
-#[derive(Default)]
-struct Decoder {
-    line: Vec<u8>,
-    data: Vec<u8>,
-    bytes: usize,
-    text: String,
-    done: bool,
-}
-impl Decoder {
-    fn frame(&mut self) -> Result<()> {
-        if self.data.is_empty() {
-            return Ok(());
-        }
-        let raw = std::str::from_utf8(&self.data).map_err(|_| FAIL)?.trim();
-        if raw == "[DONE]" {
-            self.done = true;
-            return Ok(());
-        }
-        let event: Value = serde_json::from_str(raw).map_err(|_| FAIL)?;
-        self.data.clear();
-        if event.get("error").is_some_and(|v| !v.is_null()) {
-            return Err(FAIL);
-        }
-        let choice = &event["choices"][0];
-        if let Some(reason) = choice["finish_reason"].as_str()
-            && reason != "stop"
-        {
-            return Err(INVALID);
-        }
-        if let Some(delta) = choice["delta"]["content"].as_str() {
-            if self.text.len() + delta.len() > 100_000 {
-                return Err(INVALID);
-            }
-            self.text.push_str(delta);
-        }
-        Ok(())
+pub(super) async fn progress(delta: String, count: usize, show_text: bool) {
+    if delta.is_empty() {
+        return;
     }
-    fn push(&mut self, chunk: &[u8]) -> Result<()> {
-        self.bytes += chunk.len();
-        if self.bytes > 16_000_000 {
-            return Err(FAIL);
-        }
-        for byte in chunk {
-            if self.done {
-                break;
-            }
-            if *byte != b'\n' {
-                if self.line.len() >= 512_000 {
-                    return Err(FAIL);
-                }
-                self.line.push(*byte);
-                continue;
-            }
-            if self.line.last() == Some(&b'\r') {
-                self.line.pop();
-            }
-            if self.line.is_empty() {
-                self.frame()?;
-            } else if let Some(data) = self.line.strip_prefix(b"data:") {
-                if self.data.len() + data.len() > 512_000 {
-                    return Err(FAIL);
-                }
-                self.data
-                    .extend_from_slice(data.strip_prefix(b" ").unwrap_or(data));
-                self.data.push(b'\n');
-            }
-            self.line.clear();
-        }
-        Ok(())
+    if show_text {
+        send(json!({"type":"delta","text":delta})).await;
+    } else {
+        send(json!({"type":"progress","count":count})).await;
     }
-    fn finish(mut self) -> Result<String> {
-        self.push(b"\n\n")?;
-        if !self.done {
-            return Err(FAIL);
-        }
-        if self.text.trim().is_empty() {
-            return Err(INVALID);
-        }
-        Ok(self.text.trim().to_owned())
-    }
-}
-
-pub async fn read(mut response: reqwest::Response, show_text: bool) -> Result<String> {
-    let mut decoder = Decoder::default();
-    let mut count = 0;
-    while let Some(chunk) = response.chunk().await.map_err(|_| FAIL)? {
-        let start = decoder.text.len();
-        decoder.push(&chunk)?;
-        let delta = &decoder.text[start..];
-        if !delta.is_empty() {
-            count += delta.chars().count();
-            if show_text {
-                send(json!({"type":"delta","text":delta})).await;
-            } else {
-                send(json!({"type":"progress","count":count})).await;
-            }
-        }
-        if decoder.done {
-            break;
-        }
-    }
-    decoder.finish()
 }
 
 #[cfg(test)]
@@ -191,25 +98,6 @@ pub fn mock(content: &str) -> ([(axum::http::HeaderName, &'static str); 1], Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn provider_stream_understands_utf8_boundaries_and_rejects_partial_results() {
-        let mut d = Decoder::default();
-        d.push(b"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hidden\"}}]}\n\n")
-            .unwrap();
-        for byte in mock("任务甲 $x$").1.as_bytes() {
-            d.push(&[*byte]).unwrap();
-        }
-        assert_eq!(d.finish().unwrap(), "任务甲 $x$");
-        for bad in [
-            "data: {\"error\":{\"message\":\"failed\"}}\n\ndata: [DONE]\n\n",
-            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
-            "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n",
-            "not sse",
-        ] {
-            let mut d = Decoder::default();
-            assert!(d.push(bad.as_bytes()).and_then(|_| d.finish()).is_err());
-        }
-    }
     #[tokio::test]
     async fn delivers_progress_before_work_finishes() {
         use axum::body::to_bytes;
