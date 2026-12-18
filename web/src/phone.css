@@ -37,8 +37,17 @@
   background: #fff;
   margin-bottom: 8px;
 }
+/* Older Android WebViews support grid gaps before flex gaps. */
+.phone-tools span,
+.phone-tools button,
+.phone-filters button,
+.tile-foot button,
+.phone-actions button,
+.phone-account button {
+  display: inline-grid;
+  grid-auto-flow: column;
+}
 .phone-tools span {
-  display: flex;
   align-items: center;
   gap: 6px;
   color: #637693;
@@ -116,7 +125,8 @@
   height: 14px;
 }
 .phone-progress {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
   gap: 10px;
   align-items: center;
   font-variant-numeric: tabular-nums;
@@ -281,13 +291,17 @@
   min-width: 0;
 }
 .phone-tile .tile-title {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   padding: 0 11px;
   min-height: 46px;
-  justify-content: flex-start;
   gap: 6px;
   color: var(--accent);
   font-size: 14px;
   letter-spacing: -0.15px;
+}
+.tile-title strong {
+  text-align: left;
 }
 .tile-title svg {
   width: 17px;
@@ -295,7 +309,6 @@
   stroke-width: 2.25;
 }
 .tile-title span {
-  margin-left: auto;
   font-weight: 600;
   font-size: 12px;
   background: var(--chip);
@@ -308,7 +321,7 @@
   flex: 1;
   align-items: center;
   flex-direction: column;
-  gap: 3px;
+  gap: 0;
   color: var(--accent);
   padding: 2px 0 14px;
 }
@@ -323,13 +336,14 @@
   width: 39px;
   height: 39px;
   border-radius: 14px;
-  margin-bottom: 4px;
+  margin-bottom: 7px;
 }
 .tile-symbol svg {
   width: 21px;
   height: 21px;
 }
 .tile-empty b {
+  margin-bottom: 3px;
   font-size: 13px;
 }
 .tile-empty small {
@@ -478,14 +492,15 @@
   margin: 12px 0;
 }
 .phone-below > button:first-child {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  text-align: left;
   width: 100%;
   min-height: 44px;
   font-size: 15px;
   font-weight: 600;
-  justify-content: flex-start;
 }
 .phone-below > button:first-child svg:last-child {
-  margin-left: auto;
   color: var(--muted);
 }
 .phone-dock {
@@ -503,12 +518,12 @@
   border-top: 1px solid #e7ecf3;
 }
 .phone-dock button {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  place-content: center;
+  justify-items: center;
   gap: 3px;
   height: 56px;
   padding: 0;
-  justify-content: center;
   color: #667692;
   font-size: 11px;
   margin: 0;
@@ -599,7 +614,9 @@
 }
 .phone-shortcuts button {
   height: 78px;
-  flex-direction: column;
+  display: grid;
+  place-content: center;
+  justify-items: center;
   background: #f2f6fd;
   gap: 8px;
   font-size: 13px;
@@ -610,11 +627,15 @@
   color: #315ec5;
 }
 .phone-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 16px;
   margin-top: 14px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
 }
 .phone-account span {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #455976;
@@ -877,8 +898,20 @@
 }
 @media (max-width: 740px) {
   .login .poster {
-    min-height: 29vh;
+    min-height: 36vh;
+    min-height: clamp(210px, 36vh, 360px);
     min-height: clamp(210px, 36dvh, 360px);
+    background-image:
+      linear-gradient(
+        110deg,
+        rgba(236, 246, 255, 0.74) 0%,
+        rgba(236, 246, 255, 0.58) 38%,
+        rgba(236, 246, 255, 0) 63%
+      ),
+      url(/ridge.svg);
+    background-position:
+      center,
+      center 46%;
     padding: 24px;
   }
   .login-form {
@@ -902,6 +935,9 @@
   .login .poster {
     padding: 18px 24px;
     min-height: 164px;
+    background-position:
+      center,
+      center 38%;
   }
   .login .poster > div:not(.caption) {
     margin-top: 14px;

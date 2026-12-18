@@ -37,12 +37,43 @@ def bounds(node):
 
 
 def screen():
-    adb("shell", "uiautomator", "dump", "/sdcard/os-qa.xml")
-    xml = ET.fromstring(adb("shell", "cat", "/sdcard/os-qa.xml"))
-    return [n for n in xml.iter("node") if n.get("package") == PACKAGE]
+    # During a WebView transition UIAutomator can report a null root and leave
+    # the previous hierarchy on disk. Never tap anything from that stale file.
+    path = f"/sdcard/os-qa-{time.monotonic_ns()}.xml"
+    adb("shell", "uiautomator", "dump", path)
+    xml = ET.fromstring(adb("shell", "cat", path))
+    system = [n for n in xml.iter("node") if n.get("package") == "android"]
+    for node in system:
+        if re.fullmatch(r"Pixel Launcher isn['’]t responding", label(node)):
+            choice = next(
+                (
+                    b
+                    for b in system
+                    if b.get("resource-id") == "android:id/aerr_wait"
+                    or label(b) == "Wait"
+                ),
+                None,
+            )
+            if choice is not None:
+                print(
+                    "Waiting for the emulator's Pixel Launcher to finish starting",
+                    flush=True,
+                )
+                tap(choice)
+                return []
+        if "Personal OS" in label(node) and "responding" in label(node):
+            raise AssertionError("Android reports the client is not responding")
+    result = []
+    for node in xml.iter("node"):
+        if node.get("package") != PACKAGE:
+            continue
+        left, top, right, bottom = bounds(node)
+        if right > left >= 0 and bottom > top >= 0:
+            result.append(node)
+    return result
 
 
-def wait_for(*names, timeout=28):
+def wait_for(*names, timeout=28, editor=False):
     start = time.monotonic()
     nodes = []
     while time.monotonic() - start < timeout:
@@ -53,19 +84,29 @@ def wait_for(*names, timeout=28):
             continue
         targets = []
         for text in names:
-            matches = [n for n in nodes if text in label(n)]
+            matches = [
+                n for n in nodes if text.replace(" ", "") in label(n).replace(" ", "")
+            ]
             if not matches:
                 break
             targets.append(min(matches, key=lambda n: len(label(n))))
         if len(targets) == len(names):
-            return targets
+            if not editor:
+                return targets
+            fields = [n for n in nodes if n.get("class") == "android.widget.EditText"]
+            if fields:
+                return [
+                    next((f for f in fields if f.get("focused") == "true"), fields[0])
+                ]
         time.sleep(0.6)
     print([(label(n)[:65], n.get("class"), bounds(n)) for n in nodes if label(n)][:75])
     raise AssertionError(f"Expected visible labels {names}")
 
 
 def click(name):
-    tap(wait_for(name)[0])
+    target = wait_for(name)[0]
+    print("Tapping", name, bounds(target), flush=True)
+    tap(target)
 
 
 def matrix():
@@ -84,11 +125,9 @@ def matrix():
 
 def add_task(button):
     tap(button)
-    wait_for("任务名称")
-    fields = [n for n in screen() if n.get("class") == "android.widget.EditText"]
-    assert fields, "No task name editor"
-    if fields[0].get("focused") != "true":
-        tap(fields[0])
+    (field,) = wait_for("任务名称", editor=True)
+    if field.get("focused") != "true":
+        tap(field)
     adb("shell", "input", "text", "DemoTask")
     wait_for("DemoTask")
     if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
@@ -120,7 +159,17 @@ def main():
     )
     screenshot("restarted")
     click("更多")
-    click("复盘草稿")
+    # A separate entry to drafts is also available further down today's page.
+    # Wait for the sheet itself and resolve all controls in the same frame.
+    draft, _, settings, logout = wait_for("复盘草稿", "周期复盘", "设置", "退出登录")
+    assert bounds(settings)[2] < bounds(logout)[0], (bounds(settings), bounds(logout))
+    assert (
+        draft.get("clickable") == "true"
+        or draft.get("class") == "android.widget.Button"
+    ), label(draft)
+    screenshot("more")
+    print("Tapping drafts in sheet", bounds(draft), flush=True)
+    tap(draft)
     wait_for("上传草稿", "这一天还没有草稿")
     screenshot("drafts")
     print("Cold relaunch retained task completion and the draft workspace opened.")

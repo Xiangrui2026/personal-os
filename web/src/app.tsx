@@ -116,7 +116,7 @@ function Login({ reason }: { reason: string }) {
         <div>
           <Brand />
           <h2>登录工作空间</h2>
-          <p>使用你的 Maggot IAM 账号，在不同设备上继续今天的计划。</p>
+          <p>用 Maggot IAM 同步日程、日记和复盘。</p>
           {reason && (
             <p className="error">
               {reason}{" "}
@@ -142,9 +142,15 @@ function Login({ reason }: { reason: string }) {
             通过 IAM 登录 <ArrowRight />
           </a>
           <small>
-            {android && remember
-              ? "仅在自己的手机上使用。可随时在「设置 → 已登录的手机」撤销。"
-              : "在自己的设备上，登录时可勾选「信任此设备」保持登录 5 天。"}
+            {android && remember ? (
+              <>
+                仅限本人手机。退出 IAM 不会登出本机。
+                <br />
+                可在「设置 → 已登录的手机」撤销授权。
+              </>
+            ) : (
+              "仅在自己的设备上勾选「信任此设备」，最多可保持登录 5 天。"
+            )}
           </small>
         </div>
       </section>

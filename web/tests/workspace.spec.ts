@@ -822,7 +822,15 @@ test.describe("phone dashboard", () => {
         });
     }
     await button(p, "更多").tap();
-    await expect(p.getByRole("dialog")).toBeVisible();
+    const menu = p.getByRole("dialog", { name: "更多" });
+    await expect(menu).toBeVisible();
+    const settings = (await button(p, "设置").boundingBox())!;
+    const logout = (await button(p, "退出登录").boundingBox())!;
+    expect(settings.x + settings.width + 12).toBeLessThanOrEqual(logout.x);
+    await menu.getByRole("button", { name: "复盘草稿", exact: true }).tap();
+    await expect(button(p, "上传草稿")).toBeVisible();
+    await expect(p.getByText("这一天还没有草稿")).toBeVisible();
+    await button(p, "更多").tap();
     await button(p, "设置").tap();
     await expect(p.getByLabel("已登录的手机")).toBeVisible();
     await button(p, "快速新建").tap();

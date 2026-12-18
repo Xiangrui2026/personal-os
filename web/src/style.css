@@ -222,6 +222,7 @@ footer,
 .login {
   display: grid;
   grid-template-columns: 55% 45%;
+  min-height: 100vh;
   min-height: 100dvh;
   background: white;
 }
@@ -287,6 +288,7 @@ footer,
   display: none;
 }
 .brand {
+  gap: 0;
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.65px;
@@ -294,6 +296,7 @@ footer,
   color: #122341;
 }
 .brand img {
+  margin-right: 10px;
   width: 34px;
   height: 34px;
 }
@@ -1853,9 +1856,11 @@ form label.tick-option {
   min-height: 44px;
   margin: 16px 0 -16px;
   font-size: 14px;
-  gap: 10px;
+  gap: 0;
 }
 .keep-login input {
+  flex: none;
+  margin: 0 10px 0 0;
   width: 19px;
   height: 19px;
   accent-color: var(--blue);

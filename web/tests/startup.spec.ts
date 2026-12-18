@@ -81,9 +81,25 @@ test.describe("trusted Android", () => {
     const consent = page.getByRole("checkbox", { name: /保持登录 90 天/ });
     await expect(consent).toBeChecked();
     await expect(login).toBeInViewport();
+    await expect(page.getByText(/退出 IAM 不会登出本机/)).toBeVisible();
     await page.screenshot({ path: "test-results/phone-login.png" });
+    for (const [width, height] of [
+      [320, 568],
+      [411, 843],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(login).toBeInViewport({ ratio: 0.99 });
+      await expect(consent).toBeInViewport({ ratio: 0.99 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: "test-results/phone-login-" + width + ".png",
+      });
+    }
     await expect(login).toHaveAttribute("href", "/login?device=android");
     await consent.uncheck();
+    await expect(page.getByText(/退出 IAM 不会登出本机/)).toHaveCount(0);
     await expect(login).toHaveAttribute("href", "/login");
     await page.goto("/#drafts");
     await expect(login).toHaveAttribute("href", "/login?page=drafts");
