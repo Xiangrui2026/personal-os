@@ -9,6 +9,7 @@ import {
   CloudCheck,
   CloudOff,
   LayoutGrid,
+  LibraryBig,
   Lightbulb,
   LogOut,
   Menu,
@@ -91,6 +92,7 @@ const destinations = [
   ["diary", BookOpen],
   ["reviews", ChartNoAxesCombined],
   ["drafts", NotebookTabs],
+  ["library", LibraryBig],
 ] as const;
 type SheetName = "more" | "add";
 export function PhoneTools({
@@ -187,7 +189,11 @@ export function PhoneNavigation({ logout }: { logout: () => void }) {
         <Sheet title="更多" close={close}>
           <div className="phone-shortcuts">
             {destinations.map(([p, Icon]) => (
-              <button key={p} onClick={() => jump(p)}>
+              <button
+                key={p}
+                className={p === "library" ? "library-shortcut" : undefined}
+                onClick={() => jump(p)}
+              >
                 <Icon />
                 {pageNames[p]}
               </button>

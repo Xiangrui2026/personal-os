@@ -1,0 +1,62 @@
+import { test, expect } from "@playwright/test";
+test("reading library keeps Markdown, searches notes and opens a mobile detail", async ({
+  page: p,
+  request,
+}) => {
+  const { demo, account } = await (await request.get("/api/board")).json();
+  expect(demo).toBe(true);
+  const headers = { Origin: "http://127.0.0.1:8065", "X-Personal-OS": account };
+  for (const [i, title] of [
+    "从一滴水看分子世界",
+    "学习与记忆的神经机制",
+    "Spectroscopy of molecular crystals",
+  ].entries()) {
+    const r = await request.post("/api/library", {
+      headers,
+      data: {
+        kind: i ? "paper" : "book",
+        sourceKey: i ? "zotero:sample" + i : "book:sample",
+        title,
+        year: "2025",
+        authors: i ? "A. Chen, J. Li" : "杨清",
+        url: "https://example.org/article",
+      },
+    });
+    expect(r.ok()).toBe(true);
+  }
+  await p.goto("/#library");
+  await p.getByRole("button", { name: /Spectroscopy/ }).click();
+  await p.getByRole("button", { name: "写记录" }).click();
+  const dialog = p.getByRole("dialog");
+  await dialog.getByLabel("页码").fill("12");
+  const phrase = "分子晶体的振动模式";
+  await dialog
+    .locator("textarea")
+    .first()
+    .fill("**" + phrase + "**\n\n在低温下比较 $E=h\\nu$ 与实验值。");
+  await dialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await p.getByLabel("搜索文献与书籍").fill(phrase);
+  await expect(p.locator(".lib-hit")).toHaveCount(1);
+  await expect(p.locator(".lib-note").first()).toContainText("第 12 页");
+  await expect(p.locator(".lib-note .katex").first()).toBeVisible();
+  await p.getByLabel("搜索文献与书籍").fill("");
+  await expect(p.locator(".lib-hit").first()).toBeVisible();
+  await expect(p.getByRole("button", { name: /从一滴水/ })).toBeVisible();
+  if (!process.env.CI) await p.screenshot({ path: "test-results/library.png" });
+  await p.setViewportSize({ width: 375, height: 800 });
+  await p.reload();
+  await p.getByRole("button", { name: /Spectroscopy/ }).click();
+  await expect(p.getByRole("heading", { name: /Spectroscopy/ })).toBeVisible();
+  await expect(p.locator(".lib-note").first()).toContainText(phrase);
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  if (!process.env.CI)
+    await p.screenshot({ path: "test-results/lib-phone.png" });
+  await p.getByRole("button", { name: "iPad 收件" }).click();
+  await expect(p.getByLabel("快捷指令地址")).toHaveValue(/\/inbox$/);
+  await p.getByRole("button", { name: "返回书目" }).click();
+  await p.getByRole("button", { name: /从一滴水/ }).click();
+  await expect(p.getByText("原始下载链接")).toBeVisible();
+});

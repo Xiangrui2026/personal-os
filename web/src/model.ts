@@ -123,6 +123,7 @@ export const pageNames = {
   diary: "日记",
   reviews: "周期复盘",
   drafts: "复盘草稿",
+  library: "文献与书籍",
   settings: "AI 与令牌",
 };
 export type Page = keyof typeof pageNames;

@@ -14,6 +14,8 @@
 
 ## 已确认的证据
 
+- 分功能模型路由已通过账号隔离与旧配置兼容测试。草稿视觉设置保留原入口。文献库已验证临时账号跨端笔记检索、公式、批注原件下载及去重、流式译文不完整时保留旧版。未接触用户真实论文。
+
 - [共享库首批实现](https://github.com/Xiangrui2026/multi-llm-lib/commit/800a29f)包含流式传输、图文编码、服务商与网关适配。[打包预演](https://github.com/Xiangrui2026/multi-llm-lib/actions/runs/50328981495)通过。[Personal OS](https://github.com/Xiangrui2026/personal-os/actions/runs/50329675000) 与 [Judge](https://github.com/Xiangrui2026/maggot-judge/actions/runs/50330035351) 均已直接依赖同一提交并通过各自 CI/CD。
 
 - [零点日报](https://github.com/Xiangrui2026/personal-os/actions/runs/50305606408)已随 `bbb2797` 上线。模拟北京时间 22:00 至 23:59:59.999 无提前调用，午夜后同一份材料仅生成一次。22:30 开始的跨日计时计入前一天 90 分钟，零点新记录归到次日。页面区分所属日期和生成时间。
@@ -30,4 +32,4 @@ crates.io 首次发布需要有发布新包权限的 GitHub Secret。首版需�
 
 ## 下一步
 
-接入按功能分配的模型、文献与阅读界面。待首发后切换到 crates.io 版本依赖。
+完成 Windows 本地书架、Zotero 和双栏阅读器集成。待首发后切换到 crates.io 版本依赖。

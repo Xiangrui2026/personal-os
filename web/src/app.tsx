@@ -9,6 +9,7 @@ import {
   CalendarDays,
   Timer,
   BookOpen,
+  LibraryBig,
   Lightbulb,
   ChartNoAxesCombined,
   NotebookTabs,
@@ -41,10 +42,12 @@ import { Daily, Habits, Timeline } from "./Daily";
 import { Plans, Calendar } from "./Plans";
 import { Ideas, Diary, Reviews, Preferences } from "./Review";
 import { Drafts } from "./Drafts";
+import { Library } from "./Library";
 import { Forms } from "./Forms";
 import "./style.css";
 import "./phone.css";
 import "./plans.css";
+import "./library.css";
 
 const pages = {
   daily: Daily,
@@ -56,6 +59,7 @@ const pages = {
   diary: Diary,
   reviews: Reviews,
   drafts: Drafts,
+  library: Library,
   settings: Preferences,
 };
 const icons = {
@@ -68,10 +72,11 @@ const icons = {
   diary: BookOpen,
   reviews: ChartNoAxesCombined,
   drafts: NotebookTabs,
+  library: LibraryBig,
   settings: Settings2,
 };
 const navigation: [string, Page[]][] = [
-  ["工作空间", ["daily", "plans", "calendar"]],
+  ["工作空间", ["daily", "plans", "calendar", "library"]],
   ["执行", ["timeline", "habits"]],
   ["复盘", ["ideas", "diary", "reviews", "drafts"]],
 ];
