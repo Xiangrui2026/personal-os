@@ -304,7 +304,9 @@ test("the vision override persists independently and clears when changing provid
   await p.reload();
   await expect(vision).toHaveValue("fixture-vision");
   await expect(p.getByLabel("模型名称")).not.toHaveValue("fixture-vision");
-  await p.locator("form.settings select").selectOption("openai");
+  await p
+    .getByRole("combobox", { name: "服务商", exact: true })
+    .selectOption("openai");
   await expect(vision).toHaveValue("");
   await expect(
     p.locator('form.settings input[type="password"]'),

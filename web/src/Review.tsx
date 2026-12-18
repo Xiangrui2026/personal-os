@@ -499,7 +499,7 @@ export function Preferences() {
           />
         </label>
         <label>
-          默认视觉模型（可选）
+          草稿视觉模型（可选）
           <input
             maxLength={160}
             value={cfg.visionModel ?? ""}
@@ -507,7 +507,7 @@ export function Preferences() {
             onChange={(e) => set({ ...cfg, visionModel: e.target.value })}
           />
           <small>
-            用于草稿纸和文献批注识别。可在下方为两者单独选择支持图像输入的模型。
+            也用于文献批注识别。可在下方为两者单独选择支持图像输入的模型。
           </small>
         </label>
         <label>
@@ -555,7 +555,7 @@ export function Preferences() {
           <span>
             云端自动复盘
             <small>
-              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记、草稿和补充材料发送给所选服务商。每日分析会逐页识别草稿图片并将想法存入
+              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记、草稿、阅读笔记、文献摘要和补充材料发送给所选服务商。每日分析会逐页识别草稿图片并将想法存入
               Idea 速记。每天北京时间 00:00
               开始生成前一天的日报。周、月、季度、年度复盘会参考日报及原始记录，可能多次调用。
             </small>
