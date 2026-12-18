@@ -2,6 +2,7 @@ mod ai;
 mod auth;
 mod db;
 mod drafts;
+mod library;
 mod model;
 mod review;
 mod secrets;
@@ -112,6 +113,7 @@ fn router(s: App) -> Router {
         .route("/api/recommend", post(ai::recommend::request))
         .route("/api/summary", post(ai::summarize))
         .merge(drafts::routes())
+        .merge(library::routes())
         .route("/api/daily", get(review::daily))
         .route("/api/reviews", get(review::list).post(review::generate))
         .fallback_service(ServeDir::new("web/dist"))
@@ -159,6 +161,7 @@ async fn serve() -> anyhow::Result<()> {
     let s = service(demo, path)?;
     let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("Personal OS listening on {bind}");
+    tokio::spawn(library::schedule(s.clone()));
     tokio::spawn(review::schedule(s.clone()));
     tokio::spawn(model::schedule::run(s.clone()));
     axum::serve(listener, router(s)).await?;
@@ -180,6 +183,7 @@ mod tests {
             "/api/board",
             "/api/drafts",
             "/api/reviews",
+            "/api/library",
             "/api/settings",
             "/api/daily?date=2026-01-01",
             "/api/tokens",

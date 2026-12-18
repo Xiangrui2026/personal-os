@@ -29,6 +29,7 @@ pub(super) struct Document {
     pub size: usize,
     pub pages: u32,
     pub stored: i64,
+    pub comments: Option<Vec<String>>,
     spool: File,
     index: Vec<Frame>,
 }
@@ -130,6 +131,7 @@ pub(super) async fn receive(s: &App, owner: &str, req: Request) -> Result<Docume
         size: 0,
         pages: 0,
         stored: 0,
+        comments: None,
         spool: temporary(s)?,
         index: Vec::new(),
     };

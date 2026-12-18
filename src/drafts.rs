@@ -2,6 +2,7 @@
 //! model or inspect the workspace using an upload-only token.
 pub mod media;
 mod notes;
+pub(crate) mod reading;
 mod recognition;
 mod store;
 mod transcription;

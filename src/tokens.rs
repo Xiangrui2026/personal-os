@@ -26,17 +26,26 @@ pub(crate) fn authenticate(s: &App, p: &Parts) -> Result<User> {
         .and_then(|v| v.strip_prefix("Bearer "))
         .filter(|v| v.starts_with("pos_") && v.len() == 47 && headers.next().is_none())
         .ok_or(Status::UNAUTHORIZED)?;
-    let (owner, write, upload): (String, bool, bool) =
+    let (owner, write, upload,reading): (String, bool, bool,bool) =
         s.db.run(|conn| {
             conn.query_row(
-                "SELECT owner,can_write,upload_only FROM tokens WHERE digest=? AND expires>?",
+                "SELECT owner,can_write,upload_only,reading_only FROM tokens WHERE digest=? AND expires>?",
                 params![digest(value), now()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
             )
             .optional()
         })?
         .ok_or(Status::UNAUTHORIZED)?;
     match (&p.method, p.uri.path()) {
+        (&Method::POST, path)
+            if reading
+                && path
+                    .strip_prefix("/api/library/")
+                    .and_then(|v| v.strip_suffix("/inbox"))
+                    .is_some_and(|id| {
+                        id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                    }) => {}
+        _ if reading => return Err(Status::FORBIDDEN),
         (&Method::POST, "/api/drafts") if write || upload => {}
         _ if upload => return Err(Status::FORBIDDEN),
         (&Method::GET, "/api/board" | "/api/reviews" | "/api/daily") => {}
@@ -57,6 +66,8 @@ pub struct Create {
     write: bool,
     #[serde(default, rename = "uploadOnly")]
     upload_only: bool,
+    #[serde(default, rename = "readingOnly")]
+    reading_only: bool,
 }
 
 pub async fn issue(
@@ -66,6 +77,7 @@ pub async fn issue(
 ) -> Result<Json<Value>> {
     let label = req.label.trim();
     if (req.write && req.upload_only)
+        || (req.reading_only && (req.upload_only || req.write))
         || label.is_empty()
         || label.chars().count() > 64
         || label.chars().any(char::is_control)
@@ -80,8 +92,8 @@ pub async fn issue(
     let changed = s.db.run(|c| {
         c.execute("DELETE FROM tokens WHERE expires<=?", [created])?;
         c.execute(
-            "INSERT INTO tokens (id,owner,label,can_write,digest,created,expires,upload_only)
-             SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=?2)<30",
+            "INSERT INTO tokens (id,owner,label,can_write,digest,created,expires,upload_only,reading_only)
+             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=?2)<30",
             params![
                 id,
                 user.sub,
@@ -90,7 +102,7 @@ pub async fn issue(
                 digest(&token),
                 created,
                 expires,
-                req.upload_only
+                req.upload_only,req.reading_only
             ],
         )
     })?;
@@ -102,10 +114,10 @@ pub async fn issue(
 
 pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let tokens=s.db.run(|conn|{
-        let mut query=conn.prepare("SELECT id,label,can_write,created,expires,upload_only FROM tokens WHERE owner=? AND expires>? ORDER BY created DESC")?;
+        let mut query=conn.prepare("SELECT id,label,can_write,created,expires,upload_only,reading_only FROM tokens WHERE owner=? AND expires>? ORDER BY created DESC")?;
         query.query_map(params![user.sub,now()],|r|Ok(json!({
             "id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"write":r.get::<_,bool>(2)?,
-            "created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?,"uploadOnly":r.get::<_,bool>(5)?
+            "created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?,"uploadOnly":r.get::<_,bool>(5)?,"readingOnly":r.get::<_,bool>(6)?
         })))?.collect()
     })?;
     Ok(Json(tokens))
@@ -161,6 +173,7 @@ mod tests {
                     label: "cli".into(),
                     write,
                     upload_only: false,
+                    reading_only: false,
                     days: 30,
                 }),
             )

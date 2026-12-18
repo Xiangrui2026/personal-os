@@ -9,6 +9,7 @@ type Token = {
   label: string;
   write: boolean;
   uploadOnly: boolean;
+  readingOnly: boolean;
   expires: number;
 };
 
@@ -37,6 +38,7 @@ export function Tokens() {
         label: String(fields.get("label")).trim(),
         write: fields.get("scope") === "write",
         uploadOnly: fields.get("scope") === "upload",
+        readingOnly: fields.get("scope") === "reading",
         days: Number(fields.get("days")),
       });
       show(result);
@@ -75,7 +77,7 @@ export function Tokens() {
       <p className="muted">
         每台设备或助手使用单独的
         AccessToken。只读可查看工作台和日记，读写还可修改数据、上传草稿。iPad
-        推荐选择「仅上传草稿」，无法读取任何文件或个人记录。令牌不能管理密钥或直接调用
+        可按用途选择「仅上传草稿」或「仅上传阅读批注」，均无法读取文件或个人记录。令牌不能管理密钥或直接调用
         AI。CLI 使用环境变量 <code>PERSONAL_OS_TOKEN</code>。
       </p>
       <details className="system-prompt">
@@ -105,6 +107,7 @@ export function Tokens() {
               <option value="read">只读</option>
               <option value="write">读写</option>
               <option value="upload">仅上传草稿</option>
+              <option value="reading">仅上传阅读批注</option>
             </select>
           </label>
           <label>
@@ -163,8 +166,14 @@ export function Tokens() {
           <div>
             <strong>{item.label}</strong>
             <small>
-              {item.uploadOnly ? "仅上传草稿" : item.write ? "读写" : "只读"} ·{" "}
-              {day(item.expires)} {clock(item.expires)} 过期
+              {item.readingOnly
+                ? "仅上传阅读批注"
+                : item.uploadOnly
+                  ? "仅上传草稿"
+                  : item.write
+                    ? "读写"
+                    : "只读"}{" "}
+              · {day(item.expires)} {clock(item.expires)} 过期
             </small>
           </div>
           <button

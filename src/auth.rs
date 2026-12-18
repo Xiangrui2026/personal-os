@@ -84,6 +84,7 @@ fn landing(page: Option<&str>) -> &'static str {
         Some("diary") => "/#diary",
         Some("reviews") => "/#reviews",
         Some("drafts") => "/#drafts",
+        Some("library") => "/#library",
         Some("settings") => "/#settings",
         _ => "/",
     }
@@ -442,6 +443,7 @@ mod tests {
         let app = crate::service(true, ":memory:").unwrap();
         for (page, expected) in [
             ("drafts", "/#drafts"),
+            ("library", "/#library"),
             ("settings", "/#settings"),
             ("calendar", "/#calendar"),
             ("unknown", "/"),

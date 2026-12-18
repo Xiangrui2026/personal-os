@@ -82,6 +82,7 @@ pub async fn daily(
 fn materials(s: &App, id: &str, p: &Period) -> Result<String> {
     let mut text = s.db.read(id)?.1.material(p);
     drafts::append_material(s, id, p, &mut text)?;
+    crate::library::append_material(s, id, p, &mut text)?;
     if p.kind == "day" {
         return Ok(text);
     }

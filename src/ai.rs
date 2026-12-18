@@ -188,7 +188,7 @@ pub async fn vision(s: &App, id: &str, page: &[u8]) -> Result<String> {
     )
     .await
 }
-async fn request(
+pub(crate) async fn request(
     s: &App,
     id: &str,
     feature: Feature,
@@ -274,7 +274,7 @@ fn remember(s: &App, id: &str, kind: &str, sig: &str, out: &Value) -> Result<()>
     Ok(())
 }
 
-fn json_content(result: &str) -> &str {
+pub(crate) fn json_content(result: &str) -> &str {
     result
         .trim()
         .trim_start_matches("```json")

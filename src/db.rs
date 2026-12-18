@@ -42,6 +42,17 @@ impl Db {
             )?;
         }
         c.execute_batch(include_str!("drafts/schema.sql"))?;
+        if !c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tokens') WHERE name='reading_only')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            c.execute(
+                "ALTER TABLE tokens ADD COLUMN reading_only INTEGER NOT NULL DEFAULT 0",
+                [],
+            )?;
+        }
+        c.execute_batch(include_str!("library/schema.sql"))?;
         Ok(Db(Mutex::new(c)))
     }
     pub fn run<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T> {
