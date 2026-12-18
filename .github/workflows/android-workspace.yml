@@ -1,0 +1,132 @@
+name: Android workspace check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-workspace.yml'
+      - 'checks/android_emulator.sh'
+      - 'checks/android_fixture.py'
+      - 'checks/android_workspace.py'
+      - 'mobile/**'
+      - 'web/src/Phone*.tsx'
+      - 'web/src/phone.css'
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build the test-only x86_64 client in a temporary copy
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          mkdir "$RUNNER_TEMP/workspace-mobile"
+          git archive HEAD:mobile | tar -x -C "$RUNNER_TEMP/workspace-mobile"
+          python3 checks/android_fixture.py
+          cd "$RUNNER_TEMP/workspace-mobile"
+          npm ci
+          cd android
+          bash gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=3
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/fixture.apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$RUNNER_TEMP/fixture.apk" > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.personalos.qa'" "$RUNNER_TEMP/badging"
+          grep -F "launchable-activity: name='com.personalos.MainActivity'" "$RUNNER_TEMP/badging"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-loopback-only
+          path: ${{ runner.temp }}/fixture.apk
+          if-no-files-found: error
+          retention-days: 1
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web workspace and debug-only Rust server
+        run: |
+          rustup toolchain install 1.98.0 --profile minimal
+          cargo +1.98.0 build --locked
+          strip target/debug/personal-os
+          npm --prefix web ci
+          npm --prefix web run build
+          tar -czf demo.tar.gz target/debug/personal-os web/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-demo
+          path: demo.tar.gz
+          retention-days: 1
+  exercise:
+    needs: [app, demo]
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-loopback-only
+      - uses: actions/download-artifact@v4
+        with:
+          name: local-demo
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Start a fresh emulator with a disposable signing key
+        run: |
+          set -euo pipefail
+          bash checks/android_emulator.sh ${{ matrix.api }}
+          export QA_PASSWORD=$(openssl rand -hex 16)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/qa.p12" -storetype PKCS12 -alias qa \
+            -storepass:env QA_PASSWORD -keyalg RSA -keysize 2048 -validity 2 -dname "CN=Disposable QA"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" sign --ks "$RUNNER_TEMP/qa.p12" --ks-pass env:QA_PASSWORD --out qa.apk fixture.apk
+          adb install qa.apk
+      - name: Verify the phone workspace on Android API ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          tar -xzf demo.tar.gz
+          target/debug/personal-os --demo &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8065/healthz
+          adb reverse tcp:8065 tcp:8065
+          python3 checks/android_workspace.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-workspace-api-${{ matrix.api }}
+          path: android-check-*.png
+          if-no-files-found: ignore
+          retention-days: 7
