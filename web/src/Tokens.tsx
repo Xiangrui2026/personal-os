@@ -84,8 +84,8 @@ export function Tokens() {
           添加「获取 URL 内容」，选择 POST，网址为{" "}
           <code>https://os.shitpool.click/api/drafts</code>。在请求头填写{" "}
           <code>Authorization</code>，值为 <code>Bearer </code>{" "}
-          加令牌。请求体选「文件」，传入 PDF、JPEG、PNG 或 WebP。每份最多 16
-          MiB，PDF 最多 12 页，默认按北京时间归入今天。
+          加令牌。请求体选「文件」。PDF 每份最多 50 页、100 MiB，JPEG、PNG、WebP
+          每张最多 16 MiB。默认按北京时间归入今天，每天合计最多 100 页。
         </p>
       </details>
       <form className="fields" onSubmit={create}>

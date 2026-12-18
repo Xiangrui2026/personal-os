@@ -74,16 +74,15 @@ export async function api<T>(
 ): Promise<T> {
   let res: Response;
   try {
-    const file = body instanceof Blob;
     res = await fetch("/api/" + path, {
       method,
       signal,
       headers: {
-        "Content-Type": file ? "application/octet-stream" : "application/json",
+        "Content-Type": "application/json",
         "X-Personal-OS": account,
         ...(live ? { Accept: "text/event-stream" } : {}),
       },
-      body: file ? body : body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "无法连接服务器，请检查网络后重试");
@@ -93,4 +92,60 @@ export async function api<T>(
     return receive<T>(res, live);
   const data = res.status === 204 ? undefined : await res.json();
   return data as T;
+}
+
+export type DraftReceipt = {
+  id: string;
+  date: string;
+  pages: number;
+  duplicate: boolean;
+};
+
+// Only XHR reports outgoing bytes across the supported Android WebViews.
+// Pass the File directly so even a 100 MiB document stays outside the JS heap.
+export function uploadDraft(
+  date: string,
+  file: File,
+  progress: (percent: number) => void,
+  signal: AbortSignal,
+): Promise<DraftReceipt> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const stop = () => xhr.abort();
+    const interrupted = () =>
+      reject(
+        new ApiError(
+          0,
+          "上传结果未确认。请检查网络，可向同一天重传文件，不会重复保存。",
+        ),
+      );
+    xhr.open("POST", "/api/drafts?date=" + encodeURIComponent(date));
+    xhr.setRequestHeader("X-Personal-OS", account);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.responseType = "json";
+    xhr.timeout = 16 * 60 * 1000;
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total)
+        progress(Math.floor((e.loaded * 100) / e.total));
+    };
+    xhr.upload.onload = () => progress(100);
+    xhr.onerror = interrupted;
+    xhr.ontimeout = interrupted;
+    xhr.onabort = interrupted;
+    xhr.onload = () => {
+      if (xhr.status !== 200 && xhr.status !== 201)
+        return reject(failure(xhr.status));
+      if (
+        !xhr.response?.id ||
+        xhr.response.date !== date ||
+        !xhr.response.pages
+      )
+        return interrupted();
+      resolve(xhr.response);
+    };
+    xhr.onloadend = () => signal.removeEventListener("abort", stop);
+    if (signal.aborted) return interrupted();
+    signal.addEventListener("abort", stop, { once: true });
+    xhr.send(file);
+  });
 }

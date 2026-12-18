@@ -101,6 +101,70 @@
   white-space: normal;
   line-height: 1.6;
 }
+.draft-transfer {
+  padding: 20px;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.draft-transfer > svg {
+  width: 38px;
+  height: 42px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #edf3ff;
+  color: var(--blue);
+}
+.draft-transfer > div > b {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.draft-transfer .draft-status {
+  padding: 5px 0;
+  font-size: 13px;
+}
+.draft-transfer progress {
+  display: block;
+  width: 100%;
+  margin-bottom: 9px;
+  height: 7px;
+  accent-color: var(--blue);
+}
+.draft-status b {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.draft-pager {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 0 auto 12px;
+  max-width: 430px;
+  align-items: center;
+}
+.draft-pager select {
+  margin: 0;
+  min-width: 0;
+  background: white;
+  font-size: 13px;
+  height: 42px;
+}
+.draft-pager button {
+  min-height: 44px;
+  gap: 2px;
+  padding: 0 3px;
+  color: var(--blue);
+  font-size: 13px;
+}
+.draft-pager button:disabled {
+  color: var(--muted);
+}
 .draft-layout {
   display: grid;
   grid-template-columns: 180px minmax(0, 1fr);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Check,
+  ChevronLeft,
   ChevronRight,
   Download,
   Expand,
@@ -17,7 +18,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { api, ApiError, aiRequest } from "./api";
+import { api, ApiError, aiRequest, uploadDraft } from "./api";
 import { clock, plain } from "./model";
 import { DateNav, Section, useOS } from "./ui";
 import { MarkdownEditor, RichView } from "./Markdown";
@@ -44,7 +45,11 @@ type Folder = {
 };
 type Slip = { key: string; file: Paper; index: number; page: PaperPage };
 type Edits = Record<string, { version: number; text: string }>;
-type Receipt = { id: string; pages: number; duplicate: boolean };
+const mib = 1024 * 1024;
+const displaySize = (bytes: number) =>
+  bytes >= mib
+    ? (bytes / mib).toFixed(1) + " MiB"
+    : Math.max(1, Math.ceil(bytes / 1024)) + " KiB";
 type Result = { processed: number; failed: number; ideas: number };
 const fileUrl = (id: string) => "/api/drafts/" + id;
 const path = (item: Slip) => fileUrl(item.file.id) + "/pages/" + item.page.page;
@@ -139,8 +144,7 @@ function Note({
         <div>
           <b>{caption(item)}</b>
           <small>
-            {file.mime.split("/")[1].toUpperCase()} ·{" "}
-            {Math.max(1, Math.round(file.size / 1024))} KB ·{" "}
+            {file.mime.split("/")[1].toUpperCase()} · {displaySize(file.size)} ·{" "}
             {clock(file.created)} 上传
           </small>
         </div>
@@ -283,6 +287,18 @@ export function Drafts() {
   const [edits, write] = useState<Edits>({});
   const [rev, bump] = useState(0);
   const [job, stage] = useState("");
+  const [percent, setPercent] = useState<number>();
+  const [uploadName, setUploadName] = useState("");
+  const sending = percent !== undefined;
+  const transfer = useRef<AbortController | null>(null);
+  const thumbs = useRef<HTMLElement>(null);
+  useEffect(() => () => transfer.current?.abort(), []);
+  useEffect(() => {
+    if (!active || !selected) return;
+    thumbs.current
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected, active, folder?.drafts.length]);
   const [error, fail] = useState("");
   const [loadError, loadFail] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -326,14 +342,14 @@ export function Drafts() {
     loadFail("");
   }, [date]);
   useEffect(() => {
-    if (!Object.keys(edits).length) return;
+    if (!Object.keys(edits).length && !sending) return;
     function guard(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [edits]);
+  }, [edits, sending]);
   if (!active) return null;
   const files = folder?.date === date ? folder.drafts : undefined;
   const items: Slip[] = [];
@@ -342,7 +358,11 @@ export function Drafts() {
       items.push({ key: file.id + "-" + p.page, file, index, page: p }),
     ),
   );
-  const current = items.find((x) => x.key === selected) ?? items[0];
+  const at = Math.max(
+    0,
+    items.findIndex((x) => x.key === selected),
+  );
+  const current = items[at];
   const pending = items.filter((x) => x.page.markdown === null);
   const unsaved = items.some((i) => !!edits[i.key]);
   const busy = !!job;
@@ -368,12 +388,31 @@ export function Drafts() {
   }
   async function upload(file: File) {
     if (uploadDisabled) return;
-    if (!file.size || file.size > 16 * 1024 * 1024)
-      return fail("请选择一个 16 MiB 以内的非空文件。");
-    stage("上传并生成预览");
+    if (transfer.current) return;
+    const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+    if (!file.size) return fail("这个文件是空的，请重新选择。");
+    if (file.size > (isPdf ? 100 : 16) * mib)
+      return fail(
+        isPdf
+          ? "PDF 每份最多 100 MiB、50 页，请压缩或拆分后上传。"
+          : "单张图片最多 16 MiB，请压缩图片后上传。",
+      );
+    const controller = new AbortController();
+    transfer.current = controller;
+    setUploadName(file.name);
+    setPercent(0);
+    stage("正在上传 · " + displaySize(file.size));
     fail("");
     try {
-      const result = await api<Receipt>("drafts?date=" + date, file);
+      const result = await uploadDraft(
+        date,
+        file,
+        (n) => {
+          setPercent(n);
+          if (n === 100) stage("上传完成，正在生成预览…");
+        },
+        controller.signal,
+      );
       pick(result.id + "-1");
       notice(
         result.duplicate
@@ -382,12 +421,22 @@ export function Drafts() {
       );
       refresh();
     } catch (e) {
+      const errors: Record<number, string> = {
+        408: "处理超时，请检查网络，或将大文件拆分后重试。",
+        413: "每份 PDF 最多 100 MiB，单张图片最多 16 MiB。",
+        422: "请检查文件是否损坏、加密，或 PDF 是否超过 50 页。",
+        429: "另一份草稿正在处理，请稍后再试。",
+        507: "每天最多 100 页。请检查当天页数和草稿存储空间。",
+      };
       fail(
-        e instanceof ApiError && e.status === 422
-          ? "无法打开该文件。请检查图片或 PDF 是否损坏、加密或超过 12 页。"
+        e instanceof ApiError
+          ? (errors[e.status] ?? e.message)
           : (e as Error).message,
       );
     } finally {
+      transfer.current = null;
+      setUploadName("");
+      setPercent(undefined);
       stage("");
     }
   }
@@ -509,11 +558,29 @@ export function Drafts() {
           每日复盘
         </button>
       </div>
-      {busy && (
-        <p role="status" className="draft-status">
-          <LoaderCircle className="spin" />
-          {job}
-        </p>
+      {sending ? (
+        <section className="draft-transfer panel" aria-label="草稿上传">
+          <FileText />
+          <div>
+            <b>{uploadName}</b>
+            <div role="status" className="draft-status">
+              {percent === 100 && <LoaderCircle className="spin" />}
+              {job}
+              {percent < 100 && <b>{percent}%</b>}
+            </div>
+            {percent < 100 && (
+              <progress aria-label="上传进度" value={percent} max={100} />
+            )}
+            <small>可切换页面，完成前请勿关闭或刷新。</small>
+          </div>
+        </section>
+      ) : (
+        busy && (
+          <p role="status" className="draft-status">
+            <LoaderCircle className="spin" />
+            {job}
+          </p>
+        )
       )}
       {(error || loadError) && (
         <p className="warning" role="alert">
@@ -522,7 +589,7 @@ export function Drafts() {
       )}
       {!files && !loadError ? (
         <p className="muted">正在获取当天草稿…</p>
-      ) : files && !current ? (
+      ) : files && !current && !sending ? (
         <div className="draft-empty panel">
           <div>
             <NotebookTabs />
@@ -531,8 +598,8 @@ export function Drafts() {
             {date > today ? "请选择今天或过去的日期" : "这一天还没有草稿"}
           </h2>
           <p>
-            从 iPad 快捷指令发送，或选择一份 PDF、JPEG、PNG、WebP。每份最多 16
-            MiB，PDF 最多 12 页。
+            从 iPad 快捷指令发送，或直接上传草稿。单份 PDF 最多 50 页、100
+            MiB，JPEG、PNG 和 WebP 图片每张最多 16 MiB。
           </p>
           <button className="btn" onClick={() => go("settings")}>
             设置快捷指令令牌
@@ -580,11 +647,40 @@ export function Drafts() {
               </span>
             )}
           </div>
+          {items.length > 1 && (
+            <div className="draft-pager" role="group" aria-label="草稿翻页">
+              <button
+                disabled={at === 0}
+                onClick={() => pick(items[at - 1].key)}
+              >
+                <ChevronLeft />
+                上一页
+              </button>
+              <select
+                value={current.key}
+                onChange={(e) => pick(e.target.value)}
+                aria-label="跳转到草稿页"
+              >
+                {items.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {caption(item)}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={at === items.length - 1}
+                onClick={() => pick(items[at + 1].key)}
+              >
+                下一页
+                <ChevronRight />
+              </button>
+            </div>
+          )}
           <div
             className={"draft-layout" + (items.length === 1 ? " single" : "")}
           >
             {items.length > 1 && (
-              <aside aria-label="草稿页列表">
+              <aside ref={thumbs} aria-label="草稿页列表">
                 {items.map((item) => (
                   <button
                     key={item.key}

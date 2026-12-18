@@ -310,3 +310,133 @@ test("the vision override persists independently and clears when changing provid
     p.locator('form.settings input[type="password"]'),
   ).toHaveAttribute("required", "");
 });
+
+test("phone PDF limits, upload stages and direct navigation to page fifty", async ({
+  page: p,
+}) => {
+  await p.setViewportSize({ width: 320, height: 640 });
+  let uploaded = false;
+  let requests = 0;
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const id = "f".repeat(32);
+  await p.route("**/api/drafts?date=*", async (r) => {
+    const req = r.request();
+    const date = new URL(req.url()).searchParams.get("date");
+    if (req.method() === "POST") {
+      requests++;
+      expect(req.headers()["x-personal-os"]).toBe("local-test");
+      expect(req.headers()["content-type"]).toBe("application/octet-stream");
+      await ready;
+      uploaded = true;
+      await r.fulfill({
+        status: 201,
+        json: { id, date, pages: 50, duplicate: false },
+      });
+      return;
+    }
+    await r.fulfill({
+      json: {
+        date,
+        history: [],
+        drafts: uploaded
+          ? [
+              {
+                id,
+                created: Date.now(),
+                size: 100 * 1024 * 1024,
+                mime: "application/pdf",
+                pages: Array.from({ length: 50 }, (_, i) => ({
+                  page: i + 1,
+                  version: 1,
+                  markdown: "笔记 " + (i + 1),
+                  ideas: [],
+                  error: null,
+                })),
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await p.route("**/api/drafts/" + id + "/pages/*", (r) =>
+    r.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
+  await p.goto("/#drafts");
+  const input = p.getByLabel("选择草稿文件");
+  await expect(p.getByText(/单份 PDF 最多 50 页/)).toBeVisible();
+  // Only exercise client-side file size checks here. The renderer test builds
+  // a full-size PDF and the separate shortcut test performs a real upload.
+  const choose = (type: string, size: number) =>
+    input.evaluate(
+      (el, { type, size }) => {
+        const file = new File(
+          ["%PDF-1.4"],
+          type === "application/pdf" ? "paper.PDF" : "paper.png",
+          { type },
+        );
+        Object.defineProperty(file, "size", { value: size });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        (el as HTMLInputElement).files = dt.files;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      { type, size },
+    );
+  await choose("image/png", 16 * 1024 * 1024 + 1);
+  await expect(p.getByRole("alert")).toContainText("16 MiB");
+  await choose("application/pdf", 100 * 1024 * 1024 + 1);
+  await expect(p.getByRole("alert")).toContainText("100 MiB");
+  expect(requests).toBe(0);
+  try {
+    await choose("application/pdf", 100 * 1024 * 1024);
+    await expect(p.getByRole("button", { name: "上传草稿" })).toBeDisabled();
+    // Playwright intercepts the request before network transmission.
+    await expect(
+      p.getByRole("progressbar", { name: "上传进度" }),
+    ).toBeVisible();
+    await expect(p.locator(".draft-status")).toContainText("正在上传");
+    await expect(p.getByText("这一天还没有草稿")).toHaveCount(0);
+    await p.screenshot({
+      path: "test-results/phone-upload.png",
+      animations: "disabled",
+    });
+  } finally {
+    finish();
+  }
+  const picker = p.getByLabel("跳转到草稿页");
+  await expect(picker).toBeVisible();
+  await expect(
+    p.getByRole("button", { name: "上一页", exact: true }),
+  ).toBeDisabled();
+  await picker.selectOption(id + "-50");
+  await expect(p.locator(".draft-text")).toContainText("笔记 50");
+  await expect(
+    p.getByRole("button", { name: "下一页", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    p
+      .getByRole("complementary", { name: "草稿页列表" })
+      .locator('[aria-pressed="true"]'),
+  ).toBeInViewport();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await p.screenshot({
+    path: "test-results/phone-pdf-50.png",
+    animations: "disabled",
+  });
+  await p.getByRole("button", { name: "上一页", exact: true }).click();
+  await expect(p.locator(".draft-text")).toContainText("笔记 49");
+  await p.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(picker).toHaveValue(id + "-50");
+  expect(requests).toBe(1);
+});
