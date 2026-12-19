@@ -7,7 +7,7 @@
 | 客户端 | 开始使用 |
 | --- | --- |
 | [Android 0.1.8 · APK](https://github.com/Xiangrui2026/personal-os/releases/download/android-v0.1.8/PersonalOS.apk) | Android 7.0 及以上。可直接覆盖安装。首次登录通过 IAM 验证，长按主屏可添加日程小组件。 |
-| [Windows 0.1.7 · x64 ZIP](https://github.com/Xiangrui2026/personal-os/releases/download/windows-v0.1.7/PersonalOS-Windows-x64.zip) | 完整解压，运行 `PersonalOS.exe`。便携预览版尚未签名。含 [Zotero 双栏阅读器](docs/library.md)、桌面日程、[Obsidian 同步](desktop/README.md)和 [CLI](cli/README.md)。 |
+| [Windows 0.1.8 · x64 ZIP](https://github.com/Xiangrui2026/personal-os/releases/download/windows-v0.1.8/PersonalOS-Windows-x64.zip) | 完整解压，运行 `PersonalOS.exe`。便携预览版尚未签名。含 [Zotero 双栏阅读器](docs/library.md)、桌面日程、[Obsidian 同步](desktop/README.md)和 [CLI](cli/README.md)。 |
 | [Web](https://os.shitpool.click/) | 直接登录。浏览器会按屏幕宽度切换布局。 |
 
 在自己的 Android 手机上，登录时保留「在这台手机上保持登录 90 天」。旧会话的期限不变，下次认证后才生效。可在任一端「设置 → 已登录的手机」撤销，或在手机上退出 Personal OS。仅退出 IAM 不会撤销已授权的手机。网页和 Windows 勾选 IAM 的「信任此设备」后最长 5 天。
@@ -19,7 +19,7 @@
 以上为手机布局的演示数据。
 
 - **计划**　在「目标与任务」新建目标或独立任务组。日期可以先留空。在日历将「待安排」拖到某天，或先选日期再点排期。推荐会参考截止日、重要性与当日负荷，是否加入由你决定。
-- **执行**　手机首页同时展示四个象限，点空象限添加任务，点标题展开列表，点任务调整分类。循环任务可加入打卡。固定时间段会自动计时，也可以手动开始、切换、写随笔。时间线按任务分色，并按已记录时间统计占比。
+- **执行**　手机首页同时展示四个象限，点空象限添加任务，点标题展开列表，点任务调整分类。循环任务可加入打卡。固定时间段会自动计时，也可以手动开始、切换、写随笔。时间线支持关联多项任务、复用标签，按任务或标签分色展示每天的用时占比。
 - **记录**　Idea 和日记支持 Markdown 与 LaTeX 公式。各个日记主题可独立设置模板。在 Windows 选择 Vault 后，可预览差异并把日记与当天复盘同步到同一篇笔记。
 - **阅读**　在 Windows 按 **Ctrl+Shift+L** 直接打开 [Zotero 文库和 iCloud 书架](docs/library.md)。双击论文阅读 PDF，支持英中对照、自动中文摘要、随笔及 iPad 批注。在[云端文库](https://os.shitpool.click/#library)按分类、标签和摘要搜索。
 - **草稿**　用 [iPad 快捷指令](docs/ipad-shortcuts.md)发送 PDF、PNG、JPEG 或 WebP。每份 PDF 最多 50 页、100 MiB，单张图片最多 16 MiB，每天合计最多 100 页。在[「更多 → 复盘草稿」](https://os.shitpool.click/#drafts)可对照原页校改 Markdown。识别会提取 Idea，保留看不清的图块。
