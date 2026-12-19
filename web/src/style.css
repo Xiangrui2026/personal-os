@@ -369,12 +369,14 @@ nav button em {
   width: 15px;
   color: #8091a9;
 }
-.side-bottom:has(:popover-open) .desktop-trigger {
+.side-bottom > .desktop-trigger[aria-expanded="true"] {
   background: #edf3ff;
   color: var(--blue);
 }
 #desktop-tools {
   position: fixed;
+  z-index: 1;
+  max-width: calc(100vw - 16px);
   inset: auto;
   width: 280px;
   margin: 0;

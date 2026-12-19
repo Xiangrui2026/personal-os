@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   BookOpenText,
   ChevronRight,
@@ -65,49 +65,95 @@ export function DesktopAction({
 }
 
 export function DesktopTools({ close }: { close: () => void }) {
-  const menu = useRef<HTMLDivElement>(null);
   const state = useSyncExternalStore(subscribe, flags);
-  if (!state) return null;
+  return state ? <ToolsMenu close={close} /> : null;
+}
+
+function menuPosition(button: HTMLButtonElement) {
+  const rect = button.getBoundingClientRect();
+  return {
+    left: Math.max(8, Math.min(rect.right + 12, innerWidth - 292)),
+    bottom: Math.max(
+      12,
+      Math.min(innerHeight - rect.bottom, innerHeight - 228),
+    ),
+  };
+}
+
+function ToolsMenu({ close }: { close: () => void }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<ReturnType<typeof menuPosition>>();
+  const open = !!position;
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => setPosition(undefined);
+    const outside = (e: Event) => {
+      const target = e.target as Node;
+      if (!trigger.current?.contains(target) && !menu.current?.contains(target))
+        dismiss();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      dismiss();
+      trigger.current?.focus();
+    };
+    const abort = new AbortController();
+    const options = { signal: abort.signal };
+    document.addEventListener("pointerdown", outside, options);
+    document.addEventListener("focusin", outside, options);
+    document.addEventListener("keydown", escape, options);
+    const follow = () => {
+      if (!trigger.current) return;
+      const rect = trigger.current.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= innerHeight) dismiss();
+      else setPosition(menuPosition(trigger.current));
+    };
+    trigger.current
+      ?.closest("aside")
+      ?.addEventListener("scroll", follow, options);
+    window.addEventListener("resize", dismiss, options);
+    window.addEventListener("hashchange", dismiss, options);
+    return () => abort.abort();
+  }, [open]);
   return (
     <>
       <button
+        ref={trigger}
         type="button"
         className="desktop-trigger"
-        popoverTarget="desktop-tools"
-        onClick={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const popup = menu.current!;
-          popup.style.left = Math.min(rect.right + 12, innerWidth - 292) + "px";
-          popup.style.bottom =
-            Math.max(
-              12,
-              Math.min(innerHeight - rect.bottom, innerHeight - 228),
-            ) + "px";
-        }}
+        aria-expanded={open}
+        aria-controls={open ? "desktop-tools" : undefined}
+        onClick={(e) =>
+          setPosition(open ? undefined : menuPosition(e.currentTarget))
+        }
       >
         <Monitor />
         桌面工具
         <ChevronRight />
       </button>
-      <div
-        ref={menu}
-        id="desktop-tools"
-        popover="auto"
-        role="group"
-        aria-label="桌面工具"
-        onClick={(e) => {
-          if ((e.target as Element).closest("button:enabled")) {
-            menu.current?.hidePopover();
-            close();
-          }
-        }}
-      >
-        <DesktopAction action="library" inMenu />
-        <DesktopAction action="agenda" inMenu />
-        <hr />
-        <DesktopAction action="sync" inMenu />
-        <DesktopAction action="vault" inMenu />
-      </div>
+      {position && (
+        <div
+          ref={menu}
+          id="desktop-tools"
+          style={position}
+          role="group"
+          aria-label="桌面工具"
+          onClick={(e) => {
+            if ((e.target as Element).closest("button:enabled")) {
+              setPosition(undefined);
+              trigger.current?.focus({ preventScroll: true });
+              close();
+            }
+          }}
+        >
+          <DesktopAction action="library" inMenu />
+          <DesktopAction action="agenda" inMenu />
+          <hr />
+          <DesktopAction action="sync" inMenu />
+          <DesktopAction action="vault" inMenu />
+        </div>
+      )}
     </>
   );
 }

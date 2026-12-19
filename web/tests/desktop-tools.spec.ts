@@ -29,6 +29,22 @@ test("Windows tools stay in the sidebar and their relevant pages", async ({
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
   }
+  await trigger.click();
+  await page.keyboard.press("Tab");
+  await expect(menu.getByRole("button").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: "速记", exact: true }).click();
+  await page
+    .locator("dialog")
+    .getByRole("button", { name: "关闭", exact: true })
+    .click();
+  await trigger.click();
+  await menu.getByRole("button", { name: "同步到 Obsidian" }).click();
+  await expect(menu).toBeHidden();
+  await trigger.click();
+  await page.locator("main").click({ position: { x: 4, y: 4 } });
+  await expect(menu).toBeHidden();
   for (const [hash, title] of [
     ["library", "Zotero 与书架"],
     ["calendar", "显示桌面小组件"],
