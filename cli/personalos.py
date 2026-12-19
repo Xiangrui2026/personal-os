@@ -142,6 +142,13 @@ def matches(rule, day):
 def agenda(b, day):
     plans = {p["task"]: p for p in b["plans"] if p["date"] == day}
     ticks = {t["habit"]: t["status"] for t in b["ticks"] if t["date"] == day}
+    boundary = int(datetime.fromisoformat(day).replace(tzinfo=ZONE).timestamp() * 1000)
+    continued = set()
+    for log in b["logs"]:
+        end = log.get("end") or log.get("autoUntil")
+        if log["start"] < boundary and (end > boundary if end else day <= today()):
+            continued.add(log.get("item"))
+            continued.update(log.get("additionalItems", []))
     result = []
     for item in b["tasks"] + b["habits"]:
         key = item["id"]
@@ -159,14 +166,14 @@ def agenda(b, day):
                 )
             )
         )
-        if not (plan or matches(rule, day) or due):
+        if not (plan or matches(rule, day) or due or key in continued):
             continue
-        slot = plan or rule or {}
+        slot = plan or (rule if matches(rule, day) else {})
         result.append(
             {
                 "id": key,
                 "title": item["title"],
-                "time": slot.get("time", ""),
+                "time": slot.get("time") or ("00:00" if key in continued else ""),
                 "stop": slot.get("stop", ""),
                 "deadline": item.get("deadline"),
                 "importance": item.get("importance"),
@@ -306,6 +313,9 @@ def edit(b, args):
             b["topics"].append(topic)
         return {"date": day, "topic": topic}
     elif cmd in ("start", "stop"):
+        tag = args.tag.strip() if args.tag is not None else None
+        if tag and (len(tag) > 64 or not tag.isprintable()):
+            raise Problem("Use a single-line tag of up to 64 characters.")
         active = next((l for l in b["logs"] if l.get("end") is None), None)
         if cmd == "stop" and not active:
             raise Problem("No timer is running.")
@@ -318,16 +328,21 @@ def edit(b, args):
                     active["note"].rstrip() + "\n\n" + content(args.note)
                 ).lstrip()
         if cmd == "stop":
+            if tag is not None:
+                active["tag"] = tag
             return {"id": active["id"], "end": active["end"]}
-        if args.task:
-            item = lookup(b["tasks"] + b["habits"], args.task)
+        links = list(dict.fromkeys(args.task))
+        for task_id in links:
+            item = lookup(b["tasks"] + b["habits"], task_id)
             title = title or item["title"]
         if not title:
             raise Problem("Provide an activity title or --task ID.")
         b["logs"].append(
             {
                 "id": key,
-                "item": args.task,
+                "item": links[0] if links else None,
+                "additionalItems": links[1:],
+                "tag": tag or "",
                 "title": title,
                 "note": content(args.note) if args.note else "",
                 "start": now,
@@ -421,10 +436,17 @@ def parser():
     )
     start = command("start", "Start an activity")
     start.add_argument("title", nargs="?", default="")
-    start.add_argument("--task", help="Task or habit ID")
+    start.add_argument(
+        "--task",
+        action="append",
+        default=[],
+        help="Task or habit ID, repeat to link more",
+    )
+    start.add_argument("--tag", help="Activity category")
     start.add_argument("--switch", action="store_true", help="End any active timer")
     start.add_argument("--note", help="Markdown or -")
     stop = command("stop", "End the active timer")
+    stop.add_argument("--tag", help="Set or clear the activity category")
     stop.add_argument("--note", help="Append Markdown or -")
     return root
 

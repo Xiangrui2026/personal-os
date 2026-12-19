@@ -37,7 +37,8 @@ personalos reviews
 - 查询使用 `goals`、`groups`、`tasks`、`habits`、`logs`、`ideas`、`board`。用 `today --date YYYY-MM-DD` 看指定日期安排，`diary` 和 `daily` 查看指定日记和复盘材料。
 - `add-group` 不传 `--goal` 即为独立组。截止日期可选。可用 `--importance high`、`normal` 或 `low` 标明重要性，省略时由系统判断。普通任务不传日期与时间就会保留在待安排列表中。用 `personalos unscheduled` 查看，想好后用 `personalos schedule ID --date YYYY-MM-DD` 排入日历。每日任务用 `--daily`，可加 `--check-in` 关联打卡，`--through` 含最后一天。单独打卡用 `add-habit`。时段不可跨午夜。填起止时间后会在服务器自动启停。
 - `done`、`undo`、`skip`、`restore` 后接 ID 和可选的 `--date`。后两者用于当日移出与恢复。四象限 `rank` 值依次为 1 重要紧急、2 重要不紧急、3 紧急不重要、4 不重要不紧急、auto 恢复自动。
-- `start --task ID` 启动关联计时，`start "阅读" --switch` 切换活动，`stop --note "读至第二章"` 结束并追加随笔。日记默认追加到所选主题，用 `--replace` 才会覆盖该部分。
+- `start "论文研读" --task ID1 --task ID2 --tag 学习` 将一段时间关联到多项任务，任务间均分用时，分类计入整段时长。也可只关联一项或不关联。用 `start "阅读" --switch` 切换活动，用 `stop --note "读至第二章"` 结束并追加随笔。结束时可用 `--tag` 补填或修改标签。
+- 日记默认追加到所选主题，用 `--replace` 才会覆盖该部分。
 - `upload` 每次传一个文件，PDF 最多 50 页、100 MiB，JPEG、PNG 或 WebP 最多 16 MiB。按北京时间每天最多 100 页，同一天重复提交同一文件不重复计数。
 - Markdown 参数可以传 `-` 从 UTF-8 标准输入读取。AI 也可直接向 `personalos --stdin` 传 JSON 字符串数组，例如 `["idea","复习公式 $x^2$"]`。这两种输入不同时使用。
 - 错误以 JSON 写入标准错误。退出码 1 为 HTTP 错误，2 为配置、参数或连接问题。401 请检查令牌，403 表示权限不足，406 表示固定时段冲突，409 表示另一端已更新。发生冲突或网络中断后先重新查询核对，避免重复创建。

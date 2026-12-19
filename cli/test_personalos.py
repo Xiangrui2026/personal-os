@@ -189,6 +189,20 @@ class Contract(unittest.TestCase):
             self.assertIn(v, text)
         self.assertEqual(self.execute("reviews"), [])
 
+    def test_tagged_timer_links_multiple_tasks(self):
+        group = self.execute("add-group", "项目")["id"]
+        a, b = [
+            self.execute("add-task", name, "--group", group)["id"]
+            for name in ("写作", "查阅")
+        ]
+        self.execute("start", "--task", a, "--task", b, "--task", a, "--tag", " 学习 ")
+        log = self.execute("today")["active"]
+        self.assertEqual(
+            (log["item"], log["additionalItems"], log["tag"]), (a, [b], "学习")
+        )
+        self.execute("stop", "--tag", "研究")
+        self.assertIn("关联 写作、查阅 · 分类 研究", self.execute("daily")["material"])
+
     def test_keep_task_unscheduled_then_place_on_calendar(self):
         group = self.execute("add-group", "待办")["id"]
         task = self.execute(

@@ -107,20 +107,36 @@ impl Board {
             }
         }
         let mut total = 0;
-        let mut by_item: BTreeMap<(&str, &str), i64> = BTreeMap::new();
+        let mut by_item: BTreeMap<(&str, &str), f64> = BTreeMap::new();
+        let mut by_tag: BTreeMap<&str, i64> = BTreeMap::new();
         for l in &self.logs {
             let start = l.start.max(begin);
             let end = l.end.unwrap_or(now).min(limit);
             if end < start || l.start >= limit || (end == begin && l.start < begin) {
                 continue;
             }
-            let mut label = l.title.as_str();
-            let mut association = String::new();
-            if let Some(id) = &l.item {
-                related.insert(id);
-                label = title(id);
-                association = format!(" · 关联 {label}");
-            }
+            let ms = end - start;
+            let tag = if l.tag.is_empty() {
+                "未分类"
+            } else {
+                l.tag.as_str()
+            };
+            *by_tag.entry(tag).or_default() += ms;
+            // Split the clipped duration, never multiply elapsed time by link count.
+            let association = if l.item.is_some() {
+                let share = ms as f64 / (1 + l.additional_items.len()) as f64;
+                let mut links = Vec::new();
+                for id in l.links() {
+                    related.insert(id);
+                    let label = title(id);
+                    links.push(label);
+                    *by_item.entry((id, label)).or_default() += share;
+                }
+                format!(" · 关联 {}", links.join("、"))
+            } else {
+                *by_item.entry(("", l.title.trim())).or_default() += ms as f64;
+                String::new()
+            };
             let source = if l.auto_until.is_some() {
                 "固定时段"
             } else {
@@ -131,9 +147,8 @@ impl Board {
             } else {
                 ""
             };
-            let ms = end - start;
             out.push(format!(
-                "{} 至 {} · {source}记录 · {}{association}{active} · {:.2} 分钟\n随笔：{}",
+                "{} 至 {} · {source}记录 · {}{association} · 分类 {tag}{active} · {:.2} 分钟\n随笔：{}",
                 local_time(start),
                 local_time(end),
                 l.title,
@@ -141,16 +156,21 @@ impl Board {
                 l.note
             ));
             total += ms;
-            *by_item
-                .entry((l.item.as_deref().unwrap_or_default(), label))
-                .or_default() += ms;
         }
         if total > 0 {
             out.push(format!(
-                "已记录时长合计 {:.2} 分钟。各项占已记录时长的比例：",
+                "已记录时长合计 {:.2} 分钟。任务用时占比（关联多个任务时均分）：",
                 total as f64 / 60000.0
             ));
             for ((_, name), ms) in by_item {
+                out.push(format!(
+                    "{name} · {:.2} 分钟 · {:.1}%",
+                    ms / 60000.0,
+                    100.0 * ms / total as f64
+                ));
+            }
+            out.push("分类用时占比（与任务统计为同一批时间）：".to_owned());
+            for (name, ms) in by_tag {
                 out.push(format!(
                     "{name} · {:.2} 分钟 · {:.1}%",
                     ms as f64 / 60000.0,
@@ -236,6 +256,40 @@ impl Board {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn linked_time_is_clipped_once_and_split_only_between_tasks() {
+        let date: NaiveDate = "2026-12-19".parse().unwrap();
+        let p = Period::for_day("day", date).unwrap();
+        let start = midnight(date);
+        let mut b: Board = serde_json::from_value(json!({
+            "groups":[{"id":"g","title":"项目"}], "goals":[],
+            "tasks":[{"id":"a","group":"g","title":"写作","done":false},
+                     {"id":"b","group":"g","title":"检索","done":false}],
+            "logs":[{"id":"x","start":start-60000,"end":start+2400000,
+                     "title":"报告","note":"跨日随笔","item":"a","additionalItems":["b"],"tag":"学习"},
+                    {"id":"y","start":start+2400000,"title":"活动","note":"","item":"a"}],
+            "plans":[],"habits":[],"ticks":[],"choices":[],"ideas":[],"diary":[],"topics":[]
+        })).unwrap();
+        assert!(b.valid());
+        let text = b.material_at(&p, start + 3600000);
+        for expected in [
+            "关联 写作、检索 · 分类 学习",
+            "跨日随笔",
+            "已记录时长合计 60.00 分钟",
+            "写作 · 40.00 分钟 · 66.7%",
+            "检索 · 20.00 分钟 · 33.3%",
+            "学习 · 40.00 分钟 · 66.7%",
+            "未分类 · 20.00 分钟 · 33.3%",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        b.logs[0].additional_items.push("a".into());
+        assert!(!b.valid());
+        b.logs[0].additional_items.clear();
+        b.logs[0].tag = "  ".into();
+        assert!(!b.valid());
+    }
+
     #[test]
     fn all_record_types_are_scoped_clipped_and_counted() {
         let date: NaiveDate = "2025-05-20".parse().unwrap();

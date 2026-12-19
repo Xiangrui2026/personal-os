@@ -119,8 +119,17 @@ pub struct Choice {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Log {
+    // Preserve the original single-task wire format for old records and clients.
     #[serde(default)]
     item: Option<String>,
+    #[serde(
+        default,
+        rename = "additionalItems",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    additional_items: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    tag: String,
     id: String,
     title: String,
     note: String,
@@ -128,6 +137,20 @@ pub struct Log {
     end: Option<i64>,
     #[serde(default, rename = "autoUntil", skip_serializing_if = "Option::is_none")]
     auto_until: Option<i64>,
+}
+impl Log {
+    fn links(&self) -> impl Iterator<Item = &String> {
+        self.item.iter().chain(&self.additional_items)
+    }
+
+    fn valid_links(&self) -> bool {
+        if self.item.is_none() {
+            return self.additional_items.is_empty();
+        }
+        let mut seen = HashSet::new();
+        self.links()
+            .all(|id| title(id) && id.len() <= 64 && seen.insert(id))
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub struct Idea {
@@ -268,7 +291,10 @@ impl Board {
             && self.logs.iter().all(|l| {
                 add(&l.id)
                     && title(&l.title)
-                    && l.item.as_ref().is_none_or(|v| title(v) && v.len() <= 64)
+                    && l.valid_links()
+                    && l.tag.trim() == l.tag
+                    && l.tag.chars().count() <= 64
+                    && !l.tag.chars().any(char::is_control)
                     && l.auto_until.is_none_or(|end| stamp(end) && end > l.start)
                     && stamp(l.start)
                     && l.end.is_none_or(|end| stamp(end) && end >= l.start)
@@ -372,6 +398,8 @@ mod tests {
         for id in ["x", "y"] {
             w.logs.push(Log {
                 item: None,
+                additional_items: vec![],
+                tag: String::new(),
                 id: id.into(),
                 title: "活动".into(),
                 note: "".into(),

@@ -161,6 +161,8 @@ impl Board {
             self.logs.push(Log {
                 id: format!("auto-{:032x}", rand::random::<u128>()),
                 item: Some(task.id.clone()),
+                additional_items: vec![],
+                tag: String::new(),
                 title: task.title.clone(),
                 note: String::new(),
                 start,
