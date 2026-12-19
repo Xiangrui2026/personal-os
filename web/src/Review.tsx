@@ -543,9 +543,10 @@ export function Preferences() {
             onChange={(e) => set({ ...cfg, autoSort: e.target.checked })}
           />
           <span>
-            自动分类每日看板
+            新建任务时自动分类
             <small>
-              打开今天的看板时发送任务名称、日期、截止日、重要性和打卡标记。手动调整优先。
+              只发送新任务的名称、日期、截止日、重要性和打卡标记。点击「AI
+              分类」可重新分配当天全部任务。
             </small>
           </span>
         </label>

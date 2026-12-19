@@ -32,6 +32,7 @@ import {
   elapsed,
   midnight,
   pageNames,
+  rank,
   rows,
   type Page,
   type Settings,
@@ -260,7 +261,8 @@ function App() {
   const [today, changeDay] = useState(day),
     [date, setDate] = useState(day);
   const timeout = useRef(0),
-    saving = useRef(false),
+    saving = useRef<Promise<boolean> | null>(null),
+    latest = useRef<Snapshot | null>(null),
     version = useRef<number | undefined>(undefined);
   function notice(text: string) {
     say(text);
@@ -271,6 +273,7 @@ function App() {
     location.hash = p;
   }
   function drop(reason: string) {
+    latest.current = null;
     bindAccount("");
     set(undefined);
     open(null);
@@ -289,6 +292,7 @@ function App() {
       location.reload();
       return;
     }
+    latest.current = data;
     version.current = data.version;
     set(data);
   }
@@ -412,16 +416,31 @@ function App() {
     window.addEventListener("personal-os:capture", capture);
     return () => window.removeEventListener("personal-os:capture", capture);
   }, [state?.account]);
-  async function save(action: (b: Board) => void, message?: string) {
-    if (!state || saving.current) return false;
+  // Serialize only the short board writes. Model generation never holds this lock.
+  async function save(action: (b: Board) => unknown, message?: string) {
+    while (saving.current) await saving.current;
+    const snapshot = latest.current;
+    if (!snapshot || snapshot.account !== state?.account) return false;
+    const pending = write(snapshot, action, message);
+    saving.current = pending;
+    try {
+      return await pending;
+    } finally {
+      saving.current = null;
+    }
+  }
+  async function write(
+    state: Snapshot,
+    action: (b: Board) => unknown,
+    message?: string,
+  ) {
     const board: Board =
       typeof structuredClone === "function"
         ? structuredClone(state.board)
         : JSON.parse(JSON.stringify(state.board));
     working(true);
-    saving.current = true;
     try {
-      action(board);
+      if (action(board) === false) return false;
       const result = await api<{ version: number }>(
         "board",
         { board, version: state.version },
@@ -443,7 +462,92 @@ function App() {
       return false;
     } finally {
       working(false);
-      saving.current = false;
+    }
+  }
+  const [sorting, setSorting] = useState<{ date: string; received: number }>();
+  const requestId = useRef(0);
+  async function classify(date: string, added?: string) {
+    const snapshot = latest.current;
+    if (
+      !snapshot ||
+      !settings?.configured ||
+      (added && !settings.config.autoSort)
+    )
+      return;
+    const b = snapshot.board;
+    const task = added ? b.tasks.find((t) => t.id === added) : undefined;
+    const source = added
+      ? task
+        ? [{ ...task, daily: !!task.repeat?.check }]
+        : []
+      : rows(b, date);
+    const items = source.map(({ id, daily, title, deadline, importance }) => ({
+      id,
+      daily,
+      title,
+      deadline,
+      importance,
+    }));
+    if (!items.length) return notice("先添加任务或打卡");
+    const id = ++requestId.current;
+    setSorting({ date, received: 0 });
+    try {
+      const answer = await aiRequest<number[]>(
+        "classify",
+        { date, items, force: !added },
+        (event) => {
+          if (requestId.current === id && event.type === "progress")
+            setSorting({ date, received: event.count });
+        },
+      );
+      if (latest.current?.account !== snapshot.account) return;
+      if (
+        !Array.isArray(answer) ||
+        answer.length !== items.length ||
+        answer.some((q) => !Number.isInteger(q) || q < 0 || q > 3)
+      )
+        throw new Error("AI 分类结果无效");
+      await save(
+        (board) => {
+          // A drag, deletion or edit made while the model was running wins.
+          const choices = (data: Board) =>
+            new Map(
+              data.choices
+                .filter((c) => c.date === date)
+                .map((c) => [c.item, c]),
+            );
+          const before = choices(b),
+            after = choices(board);
+          const current = new Map(
+            [...board.tasks, ...board.habits].map((t) => [t.id, t]),
+          );
+          let changed = false;
+          items.forEach((item, i) => {
+            const old = before.get(item.id),
+              now = after.get(item.id);
+            const t = current.get(item.id);
+            if (
+              !t ||
+              t.title !== item.title ||
+              old?.q !== now?.q ||
+              old?.ai !== now?.ai ||
+              ("deadline" in t &&
+                (t.deadline !== item.deadline ||
+                  t.importance !== item.importance))
+            )
+              return;
+            rank(board, item.id, date, answer[i], true);
+            changed = true;
+          });
+          return changed;
+        },
+        added ? undefined : "已按 AI 分类移动任务",
+      );
+    } catch (e) {
+      if (latest.current?.account === snapshot.account)
+        notice((e as Error).message + "，已保留当前分类");
+    } finally {
+      if (id === requestId.current) setSorting(undefined);
     }
   }
   if (error !== null) return <Login reason={error} />;
@@ -486,6 +590,8 @@ function App() {
         today,
         open,
         notice,
+        classify,
+        sorting,
         save,
         busy,
       }}

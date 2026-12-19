@@ -98,8 +98,9 @@ impl Board {
             if p.contains(c.date) {
                 related.insert(&c.item);
                 out.push(format!(
-                    "{} 手动象限 · {} · {}",
+                    "{} {}象限 · {} · {}",
                     c.date,
+                    if c.ai == Some(true) { "AI" } else { "手动" },
                     title(&c.item),
                     ["重要紧急", "重要不紧急", "紧急不重要", "不重要不紧急"][usize::from(c.q)]
                 ));

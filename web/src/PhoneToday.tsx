@@ -292,7 +292,6 @@ type Props = {
   thinking: boolean;
   received: number;
   ai: boolean;
-  error: string;
   habits: ReactNode;
   timeline: ReactNode;
 };
@@ -305,7 +304,6 @@ export function PhoneToday({
   thinking,
   received,
   ai,
-  error,
   habits,
   timeline,
 }: Props) {
@@ -332,7 +330,6 @@ export function PhoneToday({
           {hide ? "显示全部" : "隐藏已完成"}
         </button>
       </div>
-      {error && <div className="warning">{error}，已保留当前分类。</div>}
       <div className="phone-matrix" role="group" aria-label="四象限任务">
         {quadrant.map((_, index) => {
           const part = items

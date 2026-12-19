@@ -2,7 +2,7 @@ import { PhoneToday } from "./PhoneToday";
 import { DayReview } from "./DayReview";
 import { TimeChart } from "./TimeChart";
 import { RichView } from "./Markdown";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowUpRight,
   CalendarCheck,
@@ -26,7 +26,6 @@ import {
   Hourglass,
   Coffee,
 } from "lucide-react";
-import { aiRequest } from "./api";
 import {
   add,
   clock,
@@ -36,6 +35,7 @@ import {
   importanceText,
   midnight,
   quadrant,
+  quadrants,
   rank,
   rows,
   short,
@@ -402,86 +402,19 @@ export function Daily() {
     open,
     go,
     settings,
-    notice,
+    classify,
+    sorting,
   } = useOS();
   const items = useMemo(() => rows(b, date, false, today), [b, date, today]);
-  const [picked, set] = useState<{ signature: string; answer: number[] }>(),
-    [hide, filter] = useState(false),
-    [thinking, wait] = useState(false),
-    [received, count] = useState(0),
-    [error, failed] = useState("");
+  const [hide, filter] = useState(false);
   const [drag, over] = useState(-1);
-  const signature = JSON.stringify({
-    date,
-    items: items
-      .map(({ id, daily, title, deadline, importance }) => ({
-        id,
-        daily,
-        title,
-        deadline,
-        importance,
-      }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
-  });
-  const all = JSON.parse(signature).items as Row[];
-  const sort = async (force: boolean, valid: () => boolean = () => true) => {
-    if (!items.length) {
-      notice("先添加任务或打卡");
-      return;
-    }
-    if (!settings.configured) {
-      go("settings");
-      return;
-    }
-    wait(true);
-    count(0);
-    failed("");
-    try {
-      const answer = await aiRequest<number[]>(
-        "classify",
-        {
-          ...JSON.parse(signature),
-          force,
-        },
-        (event) => {
-          if (valid() && event.type === "progress") count(event.count);
-        },
-      );
-      if (valid()) {
-        set({ signature, answer });
-        if (force) notice("分类已更新，保留手动调整");
-      }
-    } catch (e) {
-      if (valid()) failed((e as Error).message);
-    } finally {
-      if (valid()) wait(false);
-    }
-  };
-  useEffect(() => {
-    let valid = true;
-    wait(false);
-    failed("");
-    if (
-      settings.configured &&
-      settings.config.autoSort &&
-      items.length &&
-      today === date
-    ) {
-      const t = setTimeout(() => sort(false, () => valid), 700);
-      return () => {
-        clearTimeout(t);
-        valid = false;
-      };
-    }
-  }, [signature, settings, today]);
-  const ai = picked?.signature === signature;
-  const byId = new Map(all.map((r, i) => [r.id, picked?.answer[i]]));
-  const manual = new Map(
-    b.choices.filter((c) => c.date === date).map((c) => [c.item, c.q]),
-  );
+  const thinking = sorting?.date === date;
+  const received = thinking ? sorting.received : 0;
+  const sort = () => (settings.configured ? classify(date) : go("settings"));
+  const chosen = quadrants(b, date);
+  const ai = items.some((r) => chosen.get(r.id)?.ai);
   const priority = (r: Row) =>
-    manual.get(r.id) ??
-    (ai ? byId.get(r.id) : undefined) ??
+    chosen.get(r.id)?.q ??
     (r.importance === "low" ? 2 : 0) +
       (r.deadline && r.deadline <= date ? 0 : 1);
   if (phone)
@@ -491,11 +424,10 @@ export function Daily() {
         priority={priority}
         hide={hide}
         toggleHide={() => filter(!hide)}
-        resort={() => (settings.configured ? sort(true) : go("settings"))}
+        resort={sort}
         thinking={thinking}
         received={received}
         ai={ai}
-        error={error}
         habits={<HabitList compact />}
         timeline={<TimelineBody compact />}
       />
@@ -523,12 +455,12 @@ export function Daily() {
             <button
               title={
                 settings.configured
-                  ? "重新分类，保留手动调整"
+                  ? "重新分配当天全部任务，可再手动调整"
                   : "前往配置 AI 服务"
               }
               className="ai-action"
               disabled={thinking}
-              onClick={() => sort(true)}
+              onClick={sort}
             >
               {thinking ? <RefreshCw className="spin" /> : <Sparkles />}
               {thinking
@@ -541,14 +473,15 @@ export function Daily() {
                     ? "AI 分类"
                     : "配置 AI"}
             </button>
-            {!ai && !thinking && <small className="rule">规则预排</small>}
+            {!thinking && !items.some((r) => chosen.has(r.id)) && (
+              <small className="rule">规则预排</small>
+            )}
             <span className="spacer" />
             <button className="hide" onClick={() => filter(!hide)}>
               {hide ? <Check /> : <CircleDashed />}
               {hide ? "显示全部" : "隐藏已完成"}
             </button>
           </div>
-          {error && <div className="warning">{error}，已保留当前分类。</div>}
           <div className="quadrants">
             {quadrant.map((name, i) => {
               const list = items.filter(
@@ -610,7 +543,7 @@ export function Daily() {
           </div>
           <small className="hint">
             <GripVertical />
-            拖动任务或点开详情调整象限，手动选择会保留。
+            拖动任务或点开详情调整象限，再次点击 AI 分类会重新分配当天任务。
           </small>
         </div>
         <Summary items={items} />

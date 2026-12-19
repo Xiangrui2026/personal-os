@@ -10,6 +10,7 @@ import {
   plain,
   rich,
   quadrant,
+  quadrants,
   schedule,
   rank,
   rows,
@@ -42,6 +43,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     date: current,
     today,
     save,
+    classify,
     busy,
     open,
     notice,
@@ -79,7 +81,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   const [error, fail] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   const target = rows(b, date).find((r) => r.id === item);
-  const q = b.choices.find((c) => c.date === date && c.item === item)?.q;
+  const q = item ? quadrants(b, date).get(item)?.q : undefined;
   const title =
     kind === "row"
       ? target?.title
@@ -104,7 +106,9 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     return () => d.close();
   }, []);
   const complete = async (fn: (board: Board) => void, msg = "已保存") => {
-    if (await save(fn, msg)) open(null);
+    if (!(await save(fn, msg))) return false;
+    open(null);
+    return true;
   };
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -130,7 +134,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
       return fail("请指定安排日期");
     if (kind === "schedule" && !selected) return fail("请先选择任务");
     if (kind === "examples" && b.tasks.length) return fail("工作空间已有内容");
-    await complete(
+    const saved = await complete(
       (board) => {
         switch (kind) {
           case "examples":
@@ -289,6 +293,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           ? "已开始计时"
           : "已保存",
     );
+    if (saved && kind === "task" && !task)
+      classify((repeat ? val("since") : val("date")) || today, key);
   }
   const nameField = (label: string, value?: string, placeholder?: string) => (
     <label>
@@ -603,7 +609,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               <label>
                 调整象限
                 <select name="q" defaultValue={q ?? -1}>
-                  <option value={-1}>自动分类</option>
+                  <option value={-1}>使用默认分类</option>
                   {quadrant.map((v, i) => (
                     <option value={i} key={v}>
                       {v}

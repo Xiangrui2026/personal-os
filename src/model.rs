@@ -114,6 +114,8 @@ pub struct Choice {
     item: String,
     date: NaiveDate,
     q: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai: Option<bool>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Log {

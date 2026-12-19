@@ -54,7 +54,7 @@ export type Board = {
   plans: Plan[];
   habits: Habit[];
   ticks: { habit: string; date: string; status: "skip" | "done" }[];
-  choices: { item: string; date: string; q: number }[];
+  choices: { item: string; date: string; q: number; ai?: boolean }[];
   logs: Log[];
   ideas: Idea[];
   diary: Entry[];
@@ -413,9 +413,28 @@ export function schedule(
   b.plans = b.plans.filter((p) => p.task !== task || p.date !== date);
   b.plans.push({ task, date, time, stop });
 }
-export function rank(b: Board, item: string, date: string, q: number) {
+export function rank(
+  b: Board,
+  item: string,
+  date: string,
+  q: number,
+  ai = false,
+) {
   b.choices = b.choices.filter((c) => c.item !== item || c.date !== date);
-  if (q >= 0) b.choices.push({ item, date, q });
+  if (q >= 0) b.choices.push({ item, date, q, ...(ai ? { ai: true } : {}) });
+}
+// A new task may have no scheduled day yet. Keep its last AI result as
+// the default for later dates, with an exact date's choice taking priority.
+export function quadrants(b: Board, date: string) {
+  const result = new Map<string, Board["choices"][number]>();
+  for (const c of b.choices) {
+    if (
+      c.date === date ||
+      (c.ai && c.date < date && (result.get(c.item)?.date ?? "") < c.date)
+    )
+      result.set(c.item, c);
+  }
+  return result;
 }
 export function slices(b: Board, date: string, now: number) {
   const min = midnight(date),

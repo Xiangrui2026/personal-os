@@ -92,6 +92,53 @@ test("midnight continues the same timer and task without copying a plan", async 
   expect(rows(board, today, true)).toHaveLength(0);
   expect(board.plans).toHaveLength(1);
 });
+test("AI moves persist and only a new task or explicit click invokes classification", async ({
+  page: p,
+}) => {
+  const calls: string[][] = [];
+  await p.route("**/api/settings", async (route) => {
+    const result = await route.fetch();
+    const settings = await result.json();
+    await route.fulfill({
+      json: {
+        ...settings,
+        configured: true,
+        config: { ...settings.config, autoSort: true },
+      },
+    });
+  });
+  await p.route("**/api/classify", async (route) => {
+    const { items, force } = route.request().postDataJSON();
+    calls.push(items.map((t: { title: string }) => t.title));
+    const value = items.map(() => (force ? 0 : 3));
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: "data: " + JSON.stringify({ type: "done", value }) + "\n\n",
+    });
+  });
+  await p.goto("/#daily");
+  for (const title of ["写提纲", "校对"]) {
+    await button(p, "新建任务").click();
+    await p.getByLabel("任务名称").fill(title);
+    await save(p);
+    await expect(p.locator(".q3").getByText(title)).toBeVisible();
+    if (title === "写提纲") {
+      await button(p, "调整 写提纲").click();
+      await p.getByLabel("调整象限").selectOption("2");
+      await save(p);
+    }
+  }
+  await p.reload();
+  await expect(p.locator(".q2").getByText("写提纲")).toBeVisible();
+  await expect(p.locator(".q3").getByText("校对")).toBeVisible();
+  await p.waitForTimeout(900);
+  expect(calls).toEqual([["写提纲"], ["校对"]]);
+  await p.locator(".ai-action").click();
+  await expect(p.locator(".q0 .taskline")).toHaveCount(2);
+  expect(calls).toHaveLength(3);
+  await p.reload();
+  await expect(p.locator(".q0 .taskline")).toHaveCount(2);
+});
 test("consecutive saves retain the account with a version-only server response", async ({
   page: p,
   request,
