@@ -97,6 +97,10 @@ def main():
             "PersonalOS",
             [
                 "--windowed",
+                "--collect-all",
+                "pypdfium2_raw",
+                "--collect-all",
+                "pypdfium2",
                 "--onedir",
                 "--icon",
                 str(ico),
@@ -119,6 +123,22 @@ def main():
         shutil.copyfile(
             Path(sys.base_prefix, "LICENSE.txt"), product / "licenses/Python.txt"
         )
+        pdf = distribution("pypdfium2")
+        for part in pdf.files or []:
+            if "licenses" in part.parts:
+                dest = (
+                    product
+                    / "licenses"
+                    / "pypdfium2"
+                    / Path(*part.parts[part.parts.index("licenses") + 1 :])
+                )
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(pdf.locate_file(part), dest)
+        if (
+            not list(product.rglob("pdfium.dll"))
+            or not (product / "licenses/pypdfium2/LICENSES").exists()
+        ):
+            raise RuntimeError("PDFium binary or third-party notices missing")
         for dep in [
             "pyside6",
             "pyside6-essentials",

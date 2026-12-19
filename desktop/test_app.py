@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from datetime import datetime
+from http.client import HTTPConnection
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -40,6 +41,8 @@ class Fixture(SimpleHTTPRequestHandler):
     received = b""
     logged_in = False
     summary_calls = 0
+    reading = {}
+    attachment = None
     account = "temporary"
 
     def __init__(self, *args, **kwargs):
@@ -63,6 +66,32 @@ class Fixture(SimpleHTTPRequestHandler):
             return super().do_GET()
         if not self.logged_in:
             return self.respond({}, 401)
+        if path.startswith("/api/users/0/") and self.attachment:
+            from test_reading import zotero_rows
+
+            if self.headers.get("Zotero-API-Version") != "3":
+                return self.respond({}, 400)
+            resource = path.removeprefix("/api/users/0/")
+            if resource == "items/ATTACH01/file/view/url":
+                body = self.attachment.as_uri().encode()
+                mime = "text/plain"
+            else:
+                rows = zotero_rows()[resource]
+                body = json.dumps([{"key": k, "data": v} for k, v in rows]).encode()
+                mime = "application/json"
+            self.send_response(200)
+            self.send_header("Zotero-Server-ID", "fixture")
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            if mime == "application/json":
+                self.send_header("Total-Results", str(len(rows)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/api/library":
+            return self.respond({"items": [self.reading] if self.reading else []})
+        if path == f"/api/library/{PAPER_ID}":
+            return self.respond(self.reading)
         if path == "/api/settings":
             return self.respond(
                 {
@@ -155,6 +184,43 @@ class Fixture(SimpleHTTPRequestHandler):
                 {"id": PAPER_ID, "pages": 1, "date": DAY, "duplicate": False}, 201
             )
         data = json.loads(raw)
+        if self.path.startswith("/api/library"):
+            if not self.logged_in or self.headers.get("X-Personal-OS") != self.account:
+                return self.respond({}, 401)
+            if self.path == "/api/library":
+                type(self).reading = {**data, "id": PAPER_ID, "notes": []}
+                return self.respond(self.reading, 201)
+            if self.path == f"/api/library/{PAPER_ID}/notes":
+                self.reading["notes"].append(data)
+                return self.respond(self.reading)
+            if self.headers.get("Accept") != "text/event-stream":
+                return self.respond({}, 406)
+            if self.path == f"/api/library/{PAPER_ID}/translate":
+                result = {
+                    "source": data["source"],
+                    "translated": ["分子晶体光谱", "测量了低温下的拉曼光谱。"],
+                }
+            elif self.path == f"/api/library/{PAPER_ID}/summary":
+                self.reading.update(
+                    document=data["document"],
+                    summary="这项研究通过低温拉曼光谱分析分子晶体。",
+                )
+                result = self.reading
+            else:
+                return self.respond({}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for event in [
+                {"type": "stage", "label": "正在翻译"},
+                {"type": "delta", "text": "晶体"},
+                {"type": "done", "value": result},
+            ]:
+                self.wfile.write(
+                    ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode()
+                )
+                self.wfile.flush()
+            return
         if (
             self.path == "/api/summary"
             and self.logged_in
@@ -245,6 +311,90 @@ class DesktopTest(unittest.TestCase):
         self.win.page.runJavaScript(code, values.append)
         self.wait(lambda: len(values) > 0)
         return values[0]
+
+    def test_reading_room_stream_and_account_boundary(self):
+        from reading import ReadingRoom
+        from test_reading import paper
+
+        self.addCleanup(setattr, Fixture, "logged_in", False)
+        self.addCleanup(setattr, Fixture, "reading", {})
+        Fixture.logged_in = True
+        self.win = win = Window(self.profile, self.store, self.home)
+        self.addCleanup(self.clean)
+        win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        win.show()
+        self.wait(win.bridge.usable)
+        Fixture.attachment = paper(self.root / "临时 附件.pdf")
+        self.addCleanup(setattr, Fixture, "attachment", None)
+
+        def loopback(host, port, timeout):
+            self.assertEqual((host, port), ("127.0.0.1", 23119))
+            return HTTPConnection(host, self.http.server_port, timeout=timeout)
+
+        with (
+            patch.object(ReadingRoom, "show", lambda room: self.show_room(room)),
+            patch("zotero.HTTPConnection", side_effect=loopback),
+            patch("shelves.QFileDialog.getOpenFileName") as picker,
+        ):
+            win.library_button.click()
+            room = win.library
+            self.wait(lambda: not room.shelves.busy)
+            self.assertEqual(room.shelves.table.rowCount(), 2, room.status.text())
+            self.capture_reading(room, "native-library")
+            shelf = room.shelves
+            shelf.tree.setCurrentItem(shelf.tree.topLevelItem(0).child(0).child(0))
+            shelf.tags.setCurrentText("光谱")
+            shelf.query.setText("拉曼 low-temperature")
+            self.assertEqual(shelf.table.rowCount(), 1)
+            shelf.read.click()
+            self.wait(lambda: not shelf.busy and not room.busy)
+            self.assertEqual(room.stack.currentIndex(), 1, room.status.text())
+            self.assertEqual(room.reader.path, Fixture.attachment)
+            self.assertIn("低温测量", room.history.toPlainText())
+            picker.assert_not_called()
+        self.assertFalse(Fixture.reading)
+        with patch("reading.confirm", return_value=True):
+            room.translate.click()
+            self.wait(lambda: not room.busy)
+        self.assertIn("低温拉曼", room.summary.toPlainText(), room.status.text())
+        self.assertNotIn("path", Fixture.reading)
+        self.assertNotIn("低温测量", str(Fixture.reading))
+        self.assertTrue(room.reader.export.isEnabled())
+        self.assertTrue(room.reader.right.isVisible())
+        self.capture_reading(room, "native-reader")
+        room.kind.setCurrentIndex(1)
+        room.body.setPlainText("**晶格** 的振动")
+        room.save.click()
+        self.wait(lambda: not room.busy)
+        self.assertEqual(
+            Fixture.reading["notes"],
+            [{"kind": "thought", "page": 1, "body": "**晶格** 的振动"}],
+        )
+        self.assertIn("晶格", room.history.toPlainText())
+        room.return_home()
+        shelf.query.setText("低温拉曼")
+        self.assertEqual(shelf.table.rowCount(), 0)
+        shelf.remote.setChecked(True)
+        self.wait(lambda: bool(shelf.remote_keys))
+        self.assertEqual(shelf.table.rowCount(), 1)
+        shelf.remote.setChecked(False)
+        self.assertEqual(shelf.table.rowCount(), 0)
+        win.bridge.lock()
+        self.assertIsNone(win.library)
+        self.assertIsNone(room.reader.doc)
+        self.assertFalse(room.record)
+
+    def show_room(self, room):
+        room.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+        room.resize(1340, 800)
+        room.setVisible(True)
+
+    def capture_reading(self, room, name):
+        if os.getenv("PERSONAL_OS_TEST_SHOTS"):
+            QTest.qWait(160)
+            room.grab().save(
+                str(Path(os.environ["PERSONAL_OS_TEST_SHOTS"]) / (name + ".png"))
+            )
 
     def test_draft_picker_and_original_download(self):
         self.addCleanup(setattr, Fixture, "logged_in", False)

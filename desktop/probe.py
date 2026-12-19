@@ -1,5 +1,7 @@
 """Exercise the packaged WebEngine without accessing a user's browser profile."""
 
+from contextlib import closing
+
 from bridge import IAM, SITE, WorkspacePage, same_origin
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, QUrl
 from PySide6.QtWebEngineCore import QWebEngineProfile
@@ -7,6 +9,19 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 
 def check_login(app):
+    # Exercise the bundled PDFium DLL and Qt reader without opening a user library.
+    import pypdfium2 as pdf
+    from paper_layout import raster
+    from reader import Reader
+
+    reader = Reader()
+    with (
+        closing(pdf.PdfDocument.new()) as document,
+        closing(document.new_page(96, 128)) as sample,
+    ):
+        if raster(sample, 1).isNull():
+            return 6
+    reader.deleteLater()
     profile = QWebEngineProfile(app)  # off the record, without saved sessions
     view = QWebEngineView()
     view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)

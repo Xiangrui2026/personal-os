@@ -55,6 +55,7 @@ class Window(QMainWindow):
         self.syncing = False
         self.paused = False
         self.dialog = None
+        self.library = None
         self.view = QWebEngineView(self)
         self.page = WorkspacePage(profile, self.view, home)
         self.view.setPage(self.page)
@@ -78,6 +79,11 @@ class Window(QMainWindow):
         row.addStretch()
         self.capture_button = button("速记", self.capture)
         self.capture_button.setToolTip("Ctrl + Shift + I")
+        self.library_button = button("Zotero 与书架", self.reading_room, "link")
+        self.library_button.setToolTip(
+            "直接读取 Zotero 文库与 PDF 附件  ·  Ctrl+Shift+L"
+        )
+        row.addWidget(self.library_button)
         row.addWidget(self.capture_button)
         row.addWidget(button("桌面小组件", self.toggle_agenda))
         row.addWidget(button("Vault 设置", self.configure))
@@ -93,6 +99,7 @@ class Window(QMainWindow):
         self.message_timer = QTimer(self, interval=9000, singleShot=True)
         self.message_timer.timeout.connect(self.statusBar().hide)
         QShortcut(QKeySequence("Ctrl+Shift+I"), self, activated=self.capture)
+        QShortcut(QKeySequence("Ctrl+Shift+L"), self, activated=self.reading_room)
         QShortcut(QKeySequence("Ctrl+Shift+O"), self, activated=self.sync)
         QShortcut(QKeySequence("Ctrl+R"), self, activated=self.view.reload)
         self.archive_timer = QTimer(self, interval=10000)
@@ -113,6 +120,9 @@ class Window(QMainWindow):
     def update_account(self, snapshot):
         self.agenda.update_data(snapshot)
         self.bar.setVisible(bool(snapshot))
+        if self.library and (not snapshot or self.account != snapshot["account"]):
+            self.library.shutdown()
+            self.library = None
         if not snapshot:
             if self.dialog:
                 self.dialog.reject()
@@ -143,6 +153,17 @@ class Window(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def reading_room(self):
+        if not self.bridge.usable():
+            return
+        if self.library is None:
+            from reading import ReadingRoom
+
+            self.library = ReadingRoom(self, self.bridge, self.settings, self.account)
+        self.library.show()
+        self.library.raise_()
+        self.library.activateWindow()
 
     def calendar(self):
         if self.bridge.usable():
@@ -297,7 +318,13 @@ class Window(QMainWindow):
         )
 
     def closeEvent(self, event):
+        if self.library and not self.library.close():
+            event.ignore()
+            return
         self.archive_timer.stop()
+        if self.library:
+            self.library.shutdown()
+            self.library = None
         self.bridge.poller.stop()
         self.bridge.lock()
         self.agenda.close()

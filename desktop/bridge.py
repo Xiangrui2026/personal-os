@@ -41,6 +41,9 @@ DRAFT_EXTENSIONS = {ext for group in DRAFT_TYPES.values() for ext in group}
 DRAFT_ORIGINAL = re.compile(r"/api/drafts/([a-f0-9]{32})/original")
 
 
+READING_ORIGINAL = re.compile(r"/api/library/[a-f0-9]{32}/files/([a-f0-9]{32})")
+
+
 class WorkspacePage(QWebEnginePage):
     file_warning = Signal(str)
 
@@ -117,9 +120,24 @@ class WorkspacePage(QWebEnginePage):
 def save_draft(item):
     """Require a deliberate save from the authenticated workspace's original-file link."""
     page, url = item.page(), item.url()
-    session = page.draft_session() if isinstance(page, WorkspacePage) else None
-    found = DRAFT_ORIGINAL.fullmatch(url.path())
+    paper = READING_ORIGINAL.fullmatch(url.path())
+
+    def active():
+        if not isinstance(page, WorkspacePage):
+            return None
+        if paper:
+            return (
+                page.session()
+                if page.is_workspace() and page.url().fragment() == "library"
+                else None
+            )
+        return page.draft_session()
+
+    session = active()
+    found = paper or DRAFT_ORIGINAL.fullmatch(url.path())
     suffixes = DRAFT_TYPES.get(item.mimeType())
+    if paper and item.mimeType() != "application/pdf":
+        suffixes = None
     if (
         not session
         or item.isSavePageDownload()
@@ -133,14 +151,16 @@ def save_draft(item):
         return
     selected, _ = QFileDialog.getSaveFileName(
         page.parent(),
-        "保存草稿原文件",
-        f"draft-{found[1][:8]}{suffixes[0]}",
-        "草稿原件 (" + " ".join("*" + ext for ext in suffixes) + ")",
+        "保存批注原件" if paper else "保存草稿原文件",
+        ("paper-" if paper else "draft-") + f"{found[1][:8]}{suffixes[0]}",
+        ("论文原件 (" if paper else "草稿原件 (")
+        + " ".join("*" + ext for ext in suffixes)
+        + ")",
     )
     path = Path(selected)
     if (
         not selected
-        or page.draft_session() != session
+        or active() != session
         or not path.is_absolute()
         or path.suffix.lower() not in suffixes
         or path.is_symlink()
@@ -159,10 +179,10 @@ START_REQUEST = """
   const {account, action, payload} = req;
   const run = async () => {
     if (window.osSnapshot?.account !== account) throw 401;
-    const get = async (path, body) => {
+    const get = async (path, body, method='POST') => {
       const options = {cache:'no-store',credentials:'same-origin',redirect:'error',
         headers:{'Content-Type':'application/json','X-Personal-OS':account}};
-      if (body) {options.method='POST';options.body=JSON.stringify(body);}
+      if (body) {options.method=method;options.body=JSON.stringify(body);}
       const r=await fetch('/api/'+path,options);
       if (!r.ok) throw r.status;
       return r.json();
@@ -173,6 +193,56 @@ START_REQUEST = """
       if (r.board && document.hidden) window.dispatchEvent(new Event('personal-os:refresh'));
     };
     if (action==='verify') {await check(); return true;}
+    if (action==='reading') {
+      const {op, id, data}=payload;
+      const item=typeof id==='string' && /^[a-f0-9]{32}$/.test(id) ? 'library/'+id : '';
+      const live=async suffix => {
+        const response=await fetch('/api/'+item+suffix,{method:'POST',cache:'no-store',
+          credentials:'same-origin',redirect:'error',headers:{'Content-Type':'application/json',
+          'X-Personal-OS':account,'Accept':'text/event-stream'},body:JSON.stringify(data)});
+        if (!response.ok) throw response.status;
+        if (!response.headers.get('content-type')?.includes('text/event-stream')) return response.json();
+        const reader=response.body.getReader(), decoder=new TextDecoder();
+        let buffer='', stage='正在处理', count=0;
+        for (;;) {
+          const chunk=await reader.read();
+          if (chunk.done) throw 502;
+          buffer+=decoder.decode(chunk.value,{stream:true});
+          const lines=buffer.split('\\n');
+          buffer=lines.pop();
+          for (const line of lines) {
+            if (!line.startsWith('data:')) continue;
+            const event=JSON.parse(line.slice(5));
+            if (event.type==='error') throw event.status;
+            if (event.type==='done') return event.value;
+            if (event.type==='stage') { stage=event.label;count=0; }
+            if (event.type==='progress') count=event.count;
+            if (event.type==='delta') count+=event.text.length;
+            window[key]=JSON.stringify({progress:stage+(count?' · '+count+' 字':'')});
+          }
+        }
+      };
+      let result;
+      if (op==='search') {
+        const {items}=await get('library?'+new URLSearchParams({q:data.q,kind:data.kind}));
+        result={items:items.map(({sourceKey})=>({sourceKey}))};
+      } else if (op==='find') {
+        const resultList=await get('library?sourceKey='+encodeURIComponent(data.sourceKey));
+        const first=resultList.items[0];
+        result=first&&/^[a-f0-9]{32}$/.test(first.id)?await get('library/'+first.id):{};
+      } else if (op==='create') result=await get('library',data);
+      else if (!item) throw 400;
+      else if (op==='detail') result=await get(item);
+      else if (op==='update') result=await get(item,data,'PUT');
+      else if (op==='note') result=await get(item+'/notes',data);
+      else if (op==='page') result=await get(item+'/pages?document='+encodeURIComponent(data.document)+'&page='+Number(data.page));
+      else if (op==='translate') result=await live('/translate');
+      else if (op==='summary') result=await live('/summary');
+      else if (op==='merge') result=await live('/merge');
+      else throw 400;
+      await check();
+      return result;
+    }
     if (action==='daily') {
       const b=await get('board');
       if (b.account!==account) throw 401;
@@ -202,6 +272,7 @@ class Bridge(QObject):
     changed = Signal(object)
     warning = Signal(str)
     progress = Signal(str)
+    reading_progress = Signal(str)
 
     def __init__(self, page):
         super().__init__(page)
@@ -295,7 +366,8 @@ class Bridge(QObject):
             ensure_ascii=True,
         )
         generation = self.generation
-        deadline = time.monotonic() + (12 if action == "verify" else 240)
+        timeout = 12 if action == "verify" else (360 if action == "reading" else 240)
+        deadline = time.monotonic() + timeout
 
         def wait():
             if generation != self.generation or not self.page.is_workspace():
@@ -306,12 +378,18 @@ class Bridge(QObject):
             )
 
         def receive(raw):
+            nonlocal deadline
             if generation != self.generation or not self.page.is_workspace():
                 return
             if not raw and time.monotonic() < deadline:
                 QTimer.singleShot(250, self, wait)
                 return
             result = json.loads(raw) if raw else {"error": 0}
+            if "progress" in result and action == "reading":
+                deadline = time.monotonic() + timeout
+                self.reading_progress.emit(str(result["progress"]))
+                QTimer.singleShot(180, self, wait)
+                return
             if "progress" in result and action == "summary":
                 self.progress.emit(f"正在总结 Idea · 已收到 {result['progress']} 字")
                 QTimer.singleShot(200, self, wait)
@@ -320,6 +398,9 @@ class Bridge(QObject):
                 code = result["error"]
                 if code in (401, 403) or action == "verify":
                     self.lock()
+                if action == "reading" and generation == self.generation:
+                    callback({"error": code})
+                    return
                 if code not in (401, 403):
                     self.warning.emit(
                         {
