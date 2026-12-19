@@ -7,7 +7,7 @@
 | 客户端 | 开始使用 |
 | --- | --- |
 | [Android 0.1.8 · APK](https://github.com/Xiangrui2026/personal-os/releases/download/android-v0.1.8/PersonalOS.apk) | Android 7.0 及以上。可直接覆盖安装。首次登录通过 IAM 验证，长按主屏可添加日程小组件。 |
-| [Windows 0.1.6 · x64 ZIP](https://github.com/Xiangrui2026/personal-os/releases/download/windows-v0.1.6/PersonalOS-Windows-x64.zip) | 完整解压，运行 `PersonalOS.exe`。便携预览版尚未签名。含 [Zotero 双栏阅读器](docs/library.md)、桌面日程、[Obsidian 同步](desktop/README.md)和 [CLI](cli/README.md)。 |
+| [Windows 0.1.7 · x64 ZIP](https://github.com/Xiangrui2026/personal-os/releases/download/windows-v0.1.7/PersonalOS-Windows-x64.zip) | 完整解压，运行 `PersonalOS.exe`。便携预览版尚未签名。含 [Zotero 双栏阅读器](docs/library.md)、桌面日程、[Obsidian 同步](desktop/README.md)和 [CLI](cli/README.md)。 |
 | [Web](https://os.shitpool.click/) | 直接登录。浏览器会按屏幕宽度切换布局。 |
 
 在自己的 Android 手机上，登录时保留「在这台手机上保持登录 90 天」。旧会话的期限不变，下次认证后才生效。可在任一端「设置 → 已登录的手机」撤销，或在手机上退出 Personal OS。仅退出 IAM 不会撤销已授权的手机。网页和 Windows 勾选 IAM 的「信任此设备」后最长 5 天。
