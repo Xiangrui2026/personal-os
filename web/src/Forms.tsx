@@ -1,3 +1,4 @@
+import { LogFields, activity } from "./LogFields";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { MarkdownEditor } from "./Markdown";
 import { X, Square, CalendarPlus, Play, Trash2, Pencil } from "lucide-react";
@@ -6,6 +7,8 @@ import {
   id,
   add,
   inRange,
+  links,
+  linkedItems,
   statusFor,
   plain,
   rich,
@@ -62,11 +65,9 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     idea = b.ideas.find((x) => x.id === item);
   const active = b.logs.find((l) => !l.end);
   const log = b.logs.find((l) => l.id === item) ?? (item ? undefined : active);
-  const [switching, switchTo] = useState<{
-    title: string;
-    note: string;
-    item: string | null;
-  } | null>(null);
+  const [switching, switchTo] = useState<ReturnType<typeof activity> | null>(
+    null,
+  );
   const [doc, update] = useState(plain(goal?.body ?? idea?.body ?? rich()));
   const [note, setNote] = useState(log?.note ?? "");
   const [selected, choose] = useState(
@@ -235,12 +236,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             if (item) rank(board, item, date, Number(val("q")));
             break;
           case "activity": {
-            const note = String(data.get("note") ?? "");
-            const linked = val("item") || null;
+            const fields = activity(data);
             if (log && !switching)
               Object.assign(
                 board.logs.find((x) => x.id === log.id)!,
-                { title: name, note, item: linked },
+                fields,
               );
             else {
               if (active)
@@ -251,9 +251,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 );
               board.logs.push({
                 id: id(),
-                title: name,
-                item: linked,
-                note,
+                ...fields,
                 start: now,
                 end: null,
               });
@@ -269,7 +267,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               board.tasks = board.tasks.filter((t) => t.id !== item);
               board.plans = board.plans.filter((p) => p.task !== item);
               board.ticks = board.ticks.filter((t) => t.habit !== item);
-              for (const l of board.logs) if (l.item === item) l.item = null;
+              for (const l of board.logs) {
+                const ids = linkedItems(l);
+                if (ids.includes(item!))
+                  Object.assign(l, links(ids.filter((id) => id !== item)));
+              }
               board.choices = board.choices.filter((c) => c.item !== item);
             }
             if (goal) {
@@ -691,27 +693,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                 switching ? "" : log?.title,
                 "例如，整理阅读笔记",
               )}
-              <label>
-                关联任务
-                <select
-                  name="item"
-                  defaultValue={switching ? "" : (log?.item ?? "")}
-                  onChange={(e) => {
-                    const field = e.target.form?.elements.namedItem(
-                      "name",
-                    ) as HTMLInputElement | null;
-                    if (field && !field.value.trim() && e.target.value)
-                      field.value = e.target.selectedOptions[0].text;
-                  }}
-                >
-                  <option value="">不关联</option>
-                  {[...b.tasks, ...b.habits].map((t) => (
-                    <option value={t.id} key={t.id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <LogFields log={switching ? undefined : log} />
               {log?.autoUntil && !log.end && !switching && (
                 <small>
                   来自固定时段，将在 {clock(log.autoUntil)} 自动结束。
@@ -733,13 +715,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     onClick={(e) => {
                       const data = new FormData(e.currentTarget.form!);
                       setNote("");
-                      switchTo({
-                        title:
-                          String(data.get("name") || log.title).trim() ||
-                          log.title,
-                        note: String(data.get("note") || ""),
-                        item: String(data.get("item") || "") || null,
-                      });
+                      switchTo(activity(data, log.title));
                     }}
                   >
                     切换活动
@@ -751,11 +727,9 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                       const form = new FormData(e.currentTarget.form!);
                       complete((w) => {
                         const l = w.logs.find((x) => x.id === log.id)!;
-                        l.end = Date.now();
-                        l.item = String(form.get("item") ?? "") || null;
-                        l.note = String(form.get("note") ?? "");
-                        l.title =
-                          String(form.get("name") ?? "").trim() || l.title;
+                        Object.assign(l, activity(form, log.title), {
+                          end: Date.now(),
+                        });
                       }, "计时已结束");
                     }}
                   >

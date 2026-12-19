@@ -1,6 +1,6 @@
 import { PhoneToday } from "./PhoneToday";
 import { DayReview } from "./DayReview";
-import { TimeChart } from "./TimeChart";
+import { TimeChart, breakdown, palette, type View } from "./TimeChart";
 import { RichView } from "./Markdown";
 import { useMemo, useState } from "react";
 import {
@@ -32,6 +32,7 @@ import {
   duration,
   elapsed,
   habitRows,
+  linkedItems,
   importanceText,
   midnight,
   quadrant,
@@ -242,20 +243,55 @@ export function Habits() {
 function TimelineBody({ compact = false }: { compact?: boolean }) {
   const { board, date, open } = useOS(),
     now = useNow();
-  const items = slices(board, date, now);
+  const [view, change] = useState<View>("task");
+  const colors = useMemo(() => palette(board.logs, view), [board.logs, view]);
+  const titles = useMemo(
+    () =>
+      new Map([...board.tasks, ...board.habits].map((t) => [t.id, t.title])),
+    [board.tasks, board.habits],
+  );
+  const data = breakdown(slices(board, date, now), titles, view, colors);
   return (
     <div className="records">
-      {compact && items.length > 0 && <TimeChart items={items} compact />}
-      {items.slice(0, compact ? 3 : items.length).map((l) => (
+      {!compact && (
+        <div className="row">
+          <h2>
+            {short(date)} · 周{weekday(date)}
+          </h2>
+          <span className="muted">累计 {duration(data.total)}</span>
+        </div>
+      )}
+      {(!compact || data.segments.length > 0) && (
+        <TimeChart data={data} view={view} change={change} compact={compact} />
+      )}
+      {data.segments.slice(0, compact ? 3 : data.segments.length).map((l) => (
         <button
           className="record"
           key={l.id}
           onClick={() => open({ kind: "activity", id: l.id })}
         >
           <time>{clock(l.from)}</time>
-          <i className={l.live ? "pulse" : ""} />
+          <i
+            className={l.live ? "pulse" : ""}
+            style={{ background: l.paint }}
+          />
           <div>
             <strong>{l.title}</strong>
+            {(l.tag || view === "tag") && (
+              <span
+                className="log-tag"
+                style={view === "tag" ? { borderColor: l.paint } : undefined}
+              >
+                {l.tag || "未分类"}
+              </span>
+            )}
+            {!compact && l.item && (
+              <small className="log-tasks">
+                {linkedItems(l)
+                  .map((id) => titles.get(id) ?? "原任务已移除")
+                  .join(" · ")}
+              </small>
+            )}
             {l.start < l.from && <small>跨日接续</small>}
             {!compact && (
               <small>
@@ -274,7 +310,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
           </span>
         </button>
       ))}
-      {!items.length &&
+      {!data.segments.length &&
         (compact ? (
           <button className="dashed" onClick={() => open({ kind: "activity" })}>
             <Play />
@@ -289,9 +325,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
   );
 }
 export function Timeline() {
-  const { date, board, open } = useOS(),
-    now = useNow();
-  const items = slices(board, date, now);
+  const { open } = useOS();
   return (
     <>
       <Section title="时间线" subtitle="按实际起止时间记录每段活动。">
@@ -302,15 +336,6 @@ export function Timeline() {
         </button>
       </Section>
       <section className="panel wide">
-        <div className="row">
-          <h2>
-            {short(date)} · 周{weekday(date)}
-          </h2>
-          <span className="muted">
-            累计 {duration(items.reduce((n, x) => n + x.to - x.from, 0))}
-          </span>
-        </div>
-        <TimeChart items={items} />
         <TimelineBody />
       </section>
     </>

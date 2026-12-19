@@ -39,12 +39,20 @@ export type Habit = {
 export type Log = {
   autoUntil?: number;
   item?: string | null;
+  additionalItems?: string[];
+  tag?: string;
   id: string;
   title: string;
   note: string;
   start: number;
   end: number | null;
 };
+export function linkedItems(l: Log) {
+  return l.item ? [l.item, ...(l.additionalItems ?? [])] : [];
+}
+export function links(ids: string[]) {
+  return { item: ids[0] ?? null, additionalItems: ids.slice(1) };
+}
 export type Idea = { id: string; body: Rich; created: number };
 export type Entry = { date: string; topic: string; body: string };
 export type Board = {
@@ -307,7 +315,7 @@ function agenda(
           l.start < start &&
           (l.end ?? l.autoUntil ?? (date <= today ? Infinity : 0)) > start,
       )
-      .map((l) => l.item),
+      .flatMap(linkedItems),
   );
   const groups = new Map(b.groups.map((g) => [g.id, g.title]));
   const items: Row[] = [];

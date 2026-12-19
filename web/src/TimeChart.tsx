@@ -1,69 +1,136 @@
-import { clock, duration, midnight, slices, type Log } from "./model";
+import { ListChecks, Tags } from "lucide-react";
+import {
+  clock,
+  duration,
+  linkedItems,
+  midnight,
+  slices,
+  type Log,
+} from "./model";
 import { useOS } from "./ui";
 import "./time.css";
 
 type Part = ReturnType<typeof slices>[number];
-function groupId(l: Log) {
-  return l.item ?? "free:" + l.title.trim().toLowerCase();
+export type View = "task" | "tag";
+function keys(l: Log, view: View) {
+  if (view === "tag") return ["tag:" + (l.tag || "未分类")];
+  return l.item ? linkedItems(l) : ["free:" + l.title.trim().toLowerCase()];
 }
 
-export function breakdown(items: Part[], titles = new Map<string, string>()) {
+// Build a single palette across all days, so changing dates preserves colors.
+export function palette(logs: Log[], view: View) {
+  const colors = new Map<string, string>();
+  const hues =
+    view === "task"
+      ? [221, 164, 32, 268, 343, 192, 86]
+      : [265, 178, 18, 214, 329, 146, 45];
+  for (const log of logs)
+    for (const key of keys(log, view)) {
+      if (colors.has(key)) continue;
+      const i = colors.size;
+      const h =
+        (hues[i % hues.length] + Math.floor(i / hues.length) * 23) % 360;
+      colors.set(
+        key,
+        "hsl(" + h + " 70% " + (h > 50 && h < 190 ? 39 : 54) + "%)",
+      );
+    }
+  return colors;
+}
+export function breakdown(
+  items: Part[],
+  titles: Map<string, string>,
+  view: View,
+  colors: Map<string, string>,
+) {
   const groups = new Map<
     string,
     { title: string; total: number; color: string }
   >();
-  const used = new Set<number>();
   let total = 0;
-  for (const l of [...items].reverse()) {
-    const key = groupId(l);
-    if (!groups.has(key)) {
-      let hue = Array.from(key).reduce(
-        (h, c) => (h * 31 + c.charCodeAt(0)) % 360,
-        0,
-      );
-      for (let i = 0; i < 12 && used.has(Math.floor(hue / 30)); i++)
-        hue = (hue + 150) % 360;
-      used.add(Math.floor(hue / 30));
-      groups.set(key, {
-        title: titles.get(key) ?? l.title,
-        total: 0,
-        color: "hsl(" + hue + " 65% 46%)",
-      });
-    }
+  let shared = false;
+  const segments = items.map((l) => {
+    const ids = keys(l, view);
     const ms = l.to - l.from;
-    groups.get(key)!.total += ms;
     total += ms;
-  }
+    shared ||= ids.length > 1;
+    const linked = ids.map((key) => {
+      const title =
+        view === "tag" ? l.tag || "未分类" : (titles.get(key) ?? l.title);
+      const group = groups.get(key) ?? {
+        title,
+        total: 0,
+        color: colors.get(key)!,
+      };
+      group.total += ms / ids.length;
+      groups.set(key, group);
+      return group;
+    });
+    const bands = linked.map(
+      (g, i) =>
+        g.color +
+        " " +
+        (100 * i) / ids.length +
+        "% " +
+        (100 * (i + 1)) / ids.length +
+        "%",
+    );
+    return {
+      ...l,
+      label: linked.map((g) => g.title).join("、"),
+      paint:
+        linked.length === 1
+          ? linked[0].color
+          : "linear-gradient(to bottom," + bands.join(",") + ")",
+    };
+  });
   return {
     total,
-    groups,
+    segments,
+    shared,
     parts: [...groups.values()]
       .sort((a, b) => b.total - a.total)
       .map((g) => ({ ...g, percent: total ? (100 * g.total) / total : 0 })),
   };
 }
 export function TimeChart({
-  items,
-  compact = false,
+  data,
+  view,
+  change,
+  compact,
 }: {
-  items: Part[];
-  compact?: boolean;
+  data: ReturnType<typeof breakdown>;
+  view: View;
+  change: (v: View) => void;
+  compact: boolean;
 }) {
-  const { date, open, board } = useOS();
-  const { groups, parts, total } = breakdown(
-    items,
-    new Map([...board.tasks, ...board.habits].map((t) => [t.id, t.title])),
-  );
+  const { date, open } = useOS();
+  const { segments, parts, total, shared } = data;
   const time = midnight(date);
   return (
     <section
       className={"time-chart" + (compact ? " mini" : "")}
       aria-label="每日时间分布"
     >
+      <div className="time-controls">
+        {!compact && (
+          <h3>{view === "tag" ? "标签用时占比" : "任务用时占比"}</h3>
+        )}
+        <div className="time-views" role="group" aria-label="用时视图">
+          <button aria-pressed={view === "task"} onClick={() => change("task")}>
+            <ListChecks />
+            任务视图
+          </button>
+          <button aria-pressed={view === "tag"} onClick={() => change("tag")}>
+            <Tags />
+            标签视图
+          </button>
+        </div>
+      </div>
       <div className="day-track">
-        {items.map((x) => {
+        {segments.map((x) => {
           const text =
-            x.title +
+            (x.title === x.label ? x.title : x.title + " · " + x.label) +
             " · " +
             clock(x.from) +
             "–" +
@@ -77,7 +144,7 @@ export function TimeChart({
               title={text}
               onClick={() => open({ kind: "activity", id: x.id })}
               style={{
-                background: groups.get(groupId(x))!.color,
+                background: x.paint,
                 left: (100 * (x.from - time)) / 86400000 + "%",
                 width: (100 * (x.to - x.from)) / 86400000 + "%",
               }}
@@ -95,10 +162,6 @@ export function TimeChart({
       </div>
       {!compact && !!parts.length && (
         <>
-          <div className="row">
-            <h3>任务用时占比</h3>
-            <small>占已记录时间的比例</small>
-          </div>
           <div className="shares">
             {parts.map((g, i) => (
               <div className="share" key={i}>
@@ -113,6 +176,7 @@ export function TimeChart({
             ))}
           </div>
           <small>
+            {shared && "多任务按时长均分。同一色带中的颜色代表同时关联的任务。"}
             全天未记录 {duration(Math.max(0, 86400000 - total))}（含未到时间）
           </small>
         </>

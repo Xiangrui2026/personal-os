@@ -543,6 +543,84 @@ test("timeline shows colored task segments and per-task percentages", async ({
   await expect(p.getByText("33.3%")).toBeVisible();
   await p.screenshot({ path: "test-results/time.png" });
 });
+test("time views split shared minutes and count each tag once", async ({
+  page: p,
+  request,
+}) => {
+  const { account, version } = await (await request.get("/api/board")).json();
+  const t = midnight(add(day(), -1)) + 9 * 3600000;
+  const board: Board = {
+    ...empty,
+    groups: [{ id: "g", title: "项目", goal: null }],
+    tasks: ["阅读", "写作"].map((title, i) => ({
+      id: "t" + i,
+      title,
+      group: "g",
+      done: false,
+      deadline: null,
+      finished: null,
+    })),
+    logs: [
+      {
+        id: "l1",
+        title: "文献研读",
+        item: "t0",
+        additionalItems: ["t1"],
+        tag: "研究",
+        start: t,
+        end: t + 3600000,
+        note: "",
+      },
+      {
+        id: "l2",
+        title: "阅读",
+        item: "t0",
+        start: t + 3600000,
+        end: t + 7200000,
+        note: "",
+      },
+    ],
+  };
+  const res = await request.put("/api/board", {
+    headers: { Origin: "http://127.0.0.1:8065", "X-Personal-OS": account },
+    data: { version, board },
+  });
+  expect(res.ok()).toBe(true);
+  await p.goto("/#timeline");
+  await button(p, "前一天").click();
+  const bars = p.locator(".day-track button");
+  const rows = p.locator(".shares .share");
+  await expect(rows.filter({ hasText: "阅读" })).toContainText("75.0%");
+  await expect(rows.filter({ hasText: "写作" })).toContainText("25.0%");
+  await expect(bars.last()).toHaveCSS("background-image", /linear-gradient/);
+  await button(p, "标签视图").click();
+  await expect(rows.filter({ hasText: "研究" })).toContainText("50.0%");
+  await expect(rows.filter({ hasText: "未分类" })).toContainText("50.0%");
+  await expect(bars.last()).toHaveCSS("background-image", "none");
+  await bars.first().click();
+  await button(p, "研究").click();
+  await p.getByLabel("关联任务").selectOption({ label: "写作" });
+  await save(p);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("100.0%");
+  await p.reload();
+  await button(p, "前一天").click();
+  await expect(rows.locator("strong")).toHaveText(["50.0%", "50.0%"]);
+  await bars.first().click();
+  await expect(p.getByLabel("分类标签")).toHaveValue("研究");
+  await button(p, "移除关联 阅读").click();
+  await p.getByLabel("分类标签").fill("新标签");
+  await save(p);
+  await button(p, "标签视图").click();
+  await expect(rows.filter({ hasText: "新标签" })).toContainText("50.0%");
+  await p.setViewportSize({ width: 390, height: 844 });
+  await expect(p.locator(".time-views")).toBeInViewport();
+  expect(
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBeTruthy();
+  if (!process.env.CI)
+    await p.screenshot({ path: "test-results/tag-view.png" });
+});
 test("a repeating task shares check-in state and a linked timer, once per day", async ({
   page: p,
   request,

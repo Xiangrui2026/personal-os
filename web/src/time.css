@@ -89,3 +89,104 @@
     font-size: 11px;
   }
 }
+.time-controls,
+.time-views,
+.log-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.time-controls {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.time-views {
+  background: #edf1f8;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.time-views button,
+.log-chips button {
+  gap: 6px;
+  font-size: 13px;
+  color: #52647e;
+  padding: 7px 12px;
+  min-height: 34px;
+}
+.time-views button[aria-pressed="true"] {
+  background: white;
+  color: var(--blue);
+  box-shadow: 0 1px 4px #14294c1c;
+  font-weight: 600;
+}
+.time-views svg,
+.log-chips svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.mini .time-controls {
+  margin-bottom: 8px;
+}
+.mini .time-views {
+  width: 100%;
+}
+.mini .time-views button {
+  flex: 1;
+  padding: 4px;
+  font-size: 12px;
+  min-height: 30px;
+}
+.log-chips {
+  margin: 8px 0 4px;
+  gap: 6px;
+}
+.log-chips button {
+  background: #eaf2ff;
+  color: #2452bf;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  padding: 5px 9px;
+}
+.log-chips.tags button:not([aria-pressed="true"]) {
+  background: #f4f6fa;
+  color: #546680;
+}
+.log-chips button:hover {
+  border-color: #94b7ff;
+}
+.record > div {
+  min-width: 0;
+}
+.record .log-tag {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+  margin: 3px 6px 3px 0;
+  padding: 1px 7px;
+  background: #f3f6fb;
+  border-left: 3px solid #a1b9ec;
+  border-radius: 4px;
+  color: #445778;
+}
+.record .log-tasks {
+  display: block;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 610px) {
+  .time-views {
+    width: 100%;
+  }
+  .time-views button {
+    flex: 1;
+    min-height: 38px;
+    padding-inline: 4px;
+  }
+  .log-chips button {
+    min-height: 38px;
+  }
+}

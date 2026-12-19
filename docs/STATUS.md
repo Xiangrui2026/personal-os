@@ -12,6 +12,7 @@
 
 ## 已确认的证据
 
+- 时间线支持任务与标签双视图、历史标签复用、多任务关联及 CLI 写入。任务均分时长，标签计整段。跨日、复盘、切换活动、移动端布局和两种占比已通过定向测试。
 - [四象限](https://github.com/Xiangrui2026/personal-os/actions/runs/50478028147)仅点击或新增任务时调用 AI，结果直接写入看板。[跨日计时](https://github.com/Xiangrui2026/personal-os/actions/runs/50477691971)接续原任务。已通过定向测试，覆盖刷新不重算、手动调整、连续写入和零点边界。
 - Windows 主窗口直接显示工作台。左下「桌面工具」和文献、日历、日记、复盘页提供原有操作。12 项 Qt 测试已通过，含连续打开小组件、速记、同步及退出锁定。桌面 720 至 900 像素高和 820 × 540 小窗口的菜单与键盘操作已验证。
 - [Windows 0.1.7](https://github.com/Xiangrui2026/personal-os/releases/tag/windows-v0.1.7) 已通过[打包和启动验证](https://github.com/Xiangrui2026/personal-os/actions/runs/50455181674)，下载包的 SHA-256 与 GitHub 及校验文件一致。本机 Zotero 10.0.10 独立测试库验证两级分类、标签、摘要筛选，双击原位打开中文文件名的 PDF 和笔记。12 项 Qt 测试覆盖翻译排版、流式摘要、书目、笔记、原件保护及 Vault。
