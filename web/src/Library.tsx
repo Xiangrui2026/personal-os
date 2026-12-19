@@ -17,6 +17,7 @@ import {
   Tablet,
   X,
 } from "lucide-react";
+import { DesktopAction } from "./DesktopTools";
 import { api, aiRequest } from "./api";
 import { MarkdownEditor, RichView } from "./Markdown";
 import { clock, day, pageNames } from "./model";
@@ -772,6 +773,7 @@ export function Library() {
         <button className="icon" aria-label="刷新文献" onClick={refresh}>
           <RefreshCw />
         </button>
+        <DesktopAction action="library" />
         <button className="primary" onClick={() => open({ type: "item" })}>
           <Plus />
           添加条目

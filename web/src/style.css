@@ -364,6 +364,70 @@ nav button em {
   margin-top: auto;
   padding-top: 16px;
 }
+.desktop-trigger svg:last-child {
+  margin-left: auto;
+  width: 15px;
+  color: #8091a9;
+}
+.side-bottom:has(:popover-open) .desktop-trigger {
+  background: #edf3ff;
+  color: var(--blue);
+}
+#desktop-tools {
+  position: fixed;
+  inset: auto;
+  width: 280px;
+  margin: 0;
+  padding: 7px;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow:
+    0 12px 36px #1528471c,
+    0 2px 6px #1528470a;
+}
+.desktop-item {
+  width: 100%;
+  padding: 0 11px;
+  height: 42px;
+  justify-content: flex-start;
+  gap: 10px;
+  color: #293c59;
+  font-size: 13.5px;
+}
+.desktop-item svg {
+  color: #637b9b;
+}
+.desktop-item kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+}
+.desktop-item:hover:not(:disabled) {
+  color: var(--blue);
+  background: #f0f5ff;
+}
+#desktop-tools hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 5px 8px;
+}
+html[data-os-desktop] {
+  scrollbar-width: thin;
+  scrollbar-color: #c7d1e0 var(--canvas);
+}
+@media (min-width: 901px) and (max-height: 938px) {
+  [data-os-desktop] .sidebar nav section {
+    margin: 8px 0 clamp(8px, 7vh - 41px, 22px);
+  }
+  [data-os-desktop] .sidebar .side-bottom {
+    padding-top: 0;
+  }
+  [data-os-desktop] .sidebar .brandline {
+    padding-block: 16px 8px;
+  }
+}
 .account {
   border-top: 1px solid var(--line);
   padding: 20px 6px;
