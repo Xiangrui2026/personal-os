@@ -307,16 +307,13 @@ function agenda(
   // A running timer is one record across midnight. Project it onto each
   // affected day without creating plans, extra timers or duplicate check-ins.
   const start = midnight(date);
-  const continued = new Set(
-    b.logs
-      .filter(
-        (l) =>
-          l.item &&
-          l.start < start &&
-          (l.end ?? l.autoUntil ?? (date <= today ? Infinity : 0)) > start,
-      )
-      .flatMap(linkedItems),
-  );
+  const continued = new Set<string>();
+  for (const l of b.logs) {
+    if (!l.item || l.start >= start) continue;
+    const end = l.end ?? l.autoUntil;
+    if (end !== undefined ? end <= start : date > today) continue;
+    for (const id of linkedItems(l)) continued.add(id);
+  }
   const groups = new Map(b.groups.map((g) => [g.id, g.title]));
   const items: Row[] = [];
   for (const t of b.tasks) {
