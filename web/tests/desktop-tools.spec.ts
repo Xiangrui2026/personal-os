@@ -56,6 +56,26 @@ test("Windows tools stay in the sidebar and their relevant pages", async ({
       page.locator("main").getByRole("button", { name: title }),
     ).toBeVisible();
   }
+  await page.goto("/#daily");
+  await page.setViewportSize({ width: 1280, height: 540 });
+  await expect(page.locator("html")).toHaveCSS("scrollbar-width", "none");
+  await expect(sidebar).toHaveCSS("scrollbar-width", "none");
+  await page.mouse.move(840, 350);
+  await page.mouse.wheel(0, 360);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await page.keyboard.press("End");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - innerHeight - scrollY,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  await page.keyboard.press("Home");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.goto("/#reviews");
   await page.setViewportSize({ width: 820, height: 540 });
   await page.getByRole("button", { name: "导航菜单" }).click();
   await trigger.click();
@@ -65,9 +85,11 @@ test("Windows tools stay in the sidebar and their relevant pages", async ({
   await menu.getByRole("button", { name: "Vault 设置" }).click();
   await expect(menu).toBeHidden();
   await expect(sidebar).not.toBeInViewport();
+  await expect(page.locator("html")).toHaveCSS("scrollbar-width", "none");
   await page.evaluate(() => {
     delete document.documentElement.dataset.osDesktop;
     document.dispatchEvent(new Event("personal-os:desktop"));
   });
   await expect(page.locator("[data-desktop-action]")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveCSS("scrollbar-width", "auto");
 });
