@@ -2,13 +2,19 @@
 
 from contextlib import closing
 
-from bridge import IAM, SITE, WorkspacePage, same_origin
-from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, QUrl
+from bridge import IAM, same_origin
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QSettings,
+    Qt,
+    QTemporaryDir,
+    QTimer,
+)
 from PySide6.QtWebEngineCore import QWebEngineProfile
-from PySide6.QtWebEngineWidgets import QWebEngineView
 
 
-def check_login(app):
+def check_login(app, window_type):
     # Exercise the bundled PDFium DLL and Qt reader without opening a user library.
     import pypdfium2 as pdf
     from paper_layout import raster
@@ -23,16 +29,23 @@ def check_login(app):
             return 6
     reader.deleteLater()
     profile = QWebEngineProfile(app)  # off the record, without saved sessions
-    view = QWebEngineView()
-    view.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-    page = WorkspacePage(profile, view)
-    view.setPage(page)
-    view.show()
+    # Use the actual window to catch missing WebChannel resources in the EXE.
+    data = QTemporaryDir()
+    if not data.isValid():
+        return 7
+    settings = QSettings(data.filePath("probe.ini"), QSettings.Format.IniFormat)
+    window = window_type(profile, settings)
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    window.show()
+    page = window.page
     clicked = False
     checking = False
 
     def poll():
         nonlocal checking
+        if window.tools.state or window.view.geometry() != window.rect():
+            app.exit(8)
+            return
         if checking or not (page.is_workspace() or same_origin(page.url(), IAM)):
             return
         checking = True
@@ -54,14 +67,15 @@ def check_login(app):
             ready,
         )
 
-    check = QTimer(view, interval=350)
+    check = QTimer(window, interval=350)
     check.timeout.connect(poll)
     check.start()
-    QTimer.singleShot(60000, view, lambda: app.exit(5))
-    view.load(QUrl(SITE))
+    QTimer.singleShot(60000, window, lambda: app.exit(5))
     result = app.exec()
     check.stop()
-    view.deleteLater()
+    window.close()
+    window.agenda.deleteLater()
+    window.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     profile.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

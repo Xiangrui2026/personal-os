@@ -7,11 +7,13 @@ from pathlib import Path
 
 import vault
 from bridge import SITE, Bridge, WorkspacePage, save_draft
+from desktop_actions import DesktopActions
 from PySide6.QtCore import (
     QCoreApplication,
     QEvent,
     QSettings,
     QStandardPaths,
+    Qt,
     QTimer,
     QUrl,
 )
@@ -20,13 +22,10 @@ from PySide6.QtWebEngineCore import QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
     QApplication,
-    QHBoxLayout,
     QMainWindow,
     QMessageBox,
-    QVBoxLayout,
-    QWidget,
 )
-from widgets import STYLE, Agenda, Dates, Preview, VaultDialog, button, divider, label
+from widgets import STYLE, Agenda, Dates, Preview, VaultDialog, label
 from workspace import Preferences
 
 
@@ -65,39 +64,14 @@ class Window(QMainWindow):
         self.bridge.warning.connect(self.toast)
         self.bridge.progress.connect(self.toast)
         self.agenda = Agenda(self.calendar, self.capture)
-        base = QWidget(self)
-        layout = QVBoxLayout(base)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        self.bar = QWidget()
-        self.bar.setObjectName("bar")
-        row = QHBoxLayout(self.bar)
-        row.setContentsMargins(16, 8, 16, 8)
-        row.setSpacing(9)
-        row.addWidget(label("Personal OS", "brand"))
-        row.addWidget(label("·  Windows", "subtle"))
-        row.addStretch()
-        self.capture_button = button("速记", self.capture)
-        self.capture_button.setToolTip("Ctrl + Shift + I")
-        self.library_button = button("Zotero 与书架", self.reading_room, "link")
-        self.library_button.setToolTip(
-            "直接读取 Zotero 文库与 PDF 附件  ·  Ctrl+Shift+L"
-        )
-        row.addWidget(self.library_button)
-        row.addWidget(self.capture_button)
-        row.addWidget(button("桌面小组件", self.toggle_agenda))
-        row.addWidget(button("Vault 设置", self.configure))
-        self.sync_button = button("Sync to Obsidian", self.sync, "primary")
-        row.addWidget(self.sync_button)
-        self.bar.setVisible(False)
-        layout.addWidget(self.bar)
-        layout.addWidget(divider())
-        layout.addWidget(self.view, 1)
-        self.setCentralWidget(base)
-        self.statusBar().setSizeGripEnabled(False)
-        self.statusBar().hide()
-        self.message_timer = QTimer(self, interval=9000, singleShot=True)
-        self.message_timer.timeout.connect(self.statusBar().hide)
+        self.setCentralWidget(self.view)
+        self.tools = DesktopActions(self)
+        self.feedback = label("", "desktopFeedback", True)
+        self.feedback.setParent(self.view)
+        self.feedback.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.feedback.hide()
+        self.message_timer = QTimer(self, interval=5500, singleShot=True)
+        self.message_timer.timeout.connect(self.feedback.hide)
         QShortcut(QKeySequence("Ctrl+Shift+I"), self, activated=self.capture)
         QShortcut(QKeySequence("Ctrl+Shift+L"), self, activated=self.reading_room)
         QShortcut(QKeySequence("Ctrl+Shift+O"), self, activated=self.sync)
@@ -113,30 +87,46 @@ class Window(QMainWindow):
             self.toast("网络暂不可用，按 Ctrl+R 重新连接。")
 
     def toast(self, text):
-        self.statusBar().showMessage(text)
-        self.statusBar().show()
+        self.feedback.setText(text)
+        self.position_feedback()
+        self.feedback.show()
+        self.feedback.raise_()
         self.message_timer.start()
+
+    def position_feedback(self):
+        self.feedback.setMaximumWidth(min(540, self.width() - 40))
+        self.feedback.adjustSize()
+        self.feedback.move(
+            (self.width() - self.feedback.width()) // 2,
+            self.height() - self.feedback.height() - 24,
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "feedback") and self.feedback.isVisible():
+            self.position_feedback()
 
     def update_account(self, snapshot):
         self.agenda.update_data(snapshot)
-        self.bar.setVisible(bool(snapshot))
         if self.library and (not snapshot or self.account != snapshot["account"]):
             self.library.shutdown()
             self.library = None
         if not snapshot:
             if self.dialog:
                 self.dialog.reject()
-            self.statusBar().hide()
+            self.feedback.hide()
+            self.feedback.clear()
             self.account = ""
             self.prefs = Preferences()
             self.seen.clear()
             self.paused = self.syncing = self.archiving = False
-            self.sync_button.setEnabled(True)
+            self.tools.refresh()
             return
         if self.account != snapshot["account"]:
             self.account = snapshot["account"]
             self.seen.clear()
             self.prefs = Preferences.load(self.settings, self.account)
+        self.tools.refresh()
         QTimer.singleShot(400, self, self.archive)
 
     def interact(self, dialog):
@@ -219,12 +209,12 @@ class Window(QMainWindow):
         period = date_dialog.interval()
         prefs = self.prefs
         self.syncing = True
-        self.sync_button.setEnabled(False)
+        self.tools.refresh()
         self.toast("正在获取日记和云端复盘…")
 
         def finish():
             self.syncing = False
-            self.sync_button.setEnabled(True)
+            self.tools.refresh()
 
         def preview(payload):
             if not payload or prefs != self.prefs or self.dialog:
@@ -347,7 +337,7 @@ def main():
     if sys.argv[1:] == ["--check-login"]:
         from probe import check_login
 
-        return check_login(app)
+        return check_login(app, Window)
     data = Path(
         QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.AppLocalDataLocation

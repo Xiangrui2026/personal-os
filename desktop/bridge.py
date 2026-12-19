@@ -1,6 +1,6 @@
-"""Small, one-way Qt interface to the logged-in, first-party workbench page.
+"""Account and data interface to the logged-in, first-party workbench page.
 
-No QWebChannel object is exposed to web content. Neither file paths nor a
+Qt controls are isolated in desktop_actions. Neither file paths nor a
 writable filesystem API enter the page. HTTP-only cookies stay in WebEngine.
 """
 

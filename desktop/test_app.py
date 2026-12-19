@@ -303,7 +303,7 @@ class DesktopTest(unittest.TestCase):
                 return
             time.sleep(0.025)
         self.fail(
-            f"condition timed out: {self.win.page.url().host()} {self.win.page.title()} {self.win.statusBar().currentMessage()}"
+            f"condition timed out: {self.win.page.url().host()} {self.win.page.title()} {self.win.feedback.text()}"
         )
 
     def js(self, code):
@@ -311,6 +311,24 @@ class DesktopTest(unittest.TestCase):
         self.win.page.runJavaScript(code, values.append)
         self.wait(lambda: len(values) > 0)
         return values[0]
+
+    def click_web(self, selector):
+        # Route real mouse input through WebEngine. JS click() cannot invoke Qt.
+        target = "document.querySelector(" + json.dumps(selector) + ")"
+        self.wait(lambda: self.js(f"!!{target}?.getClientRects().length"))
+        center = json.loads(
+            self.js(
+                "(()=>{ const r="
+                + target
+                + ".getBoundingClientRect(); return JSON.stringify([r.x+r.width/2,r.y+r.height/2]); })()"
+            )
+        )
+        QTest.mouseClick(
+            self.win.view.focusProxy(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            QPoint(*map(int, center)),
+        )
 
     def test_reading_room_stream_and_account_boundary(self):
         from reading import ReadingRoom
@@ -336,7 +354,9 @@ class DesktopTest(unittest.TestCase):
             patch("zotero.HTTPConnection", side_effect=loopback),
             patch("shelves.QFileDialog.getOpenFileName") as picker,
         ):
-            win.library_button.click()
+            self.js("location.hash='library'")
+            self.click_web(".desktop-action[data-desktop-action=library]")
+            self.wait(lambda: win.library is not None)
             room = win.library
             self.wait(lambda: not room.shelves.busy)
             self.assertEqual(room.shelves.table.rowCount(), 2, room.status.text())
@@ -509,7 +529,9 @@ class DesktopTest(unittest.TestCase):
         win.show()
         self.wait(lambda: win.page.title().endswith("Personal OS"))
         self.wait(lambda: self.js("document.body.innerText.includes('通过 IAM 登录')"))
-        self.assertFalse(win.bar.isVisible())
+        self.assertIs(win.centralWidget(), win.view)
+        self.assertEqual(win.view.geometry(), win.rect())
+        self.assertFalse(self.js("!!document.querySelector('.desktop-trigger')"))
         self.assertFalse(win.bridge.usable())
         self.assertFalse(same_origin(QUrl("https://os.shitpool.click.invalid/"), SITE))
         self.assertFalse(same_origin(QUrl("https://os.shitpool.click:9443/"), SITE))
@@ -524,9 +546,24 @@ class DesktopTest(unittest.TestCase):
         Fixture.logged_in = True
         win.view.reload()
         self.wait(win.bridge.usable)
-        self.assertTrue(win.bar.isVisible())
-        win.toggle_agenda()
-        self.assertTrue(win.agenda.isVisible())
+        self.assertEqual(win.view.geometry(), win.rect())
+        self.assertFalse(self.js("!!window.qt?.webChannelTransport"))
+        self.click_web(".desktop-trigger")
+        self.wait(lambda: self.js("!!document.querySelector('#desktop-tools')"))
+        self.js(
+            "document.querySelector('#desktop-tools [data-desktop-action=agenda]').click()"
+        )
+        self.wait(lambda: not self.js("!!document.querySelector('#desktop-tools')"))
+        QTest.qWait(100)
+        self.assertFalse(win.agenda.isVisible())
+        self.click_web(".desktop-trigger")
+        self.click_web("#desktop-tools [data-desktop-action=agenda]")
+        self.wait(win.agenda.isVisible)
+        self.wait(
+            lambda: self.js(
+                "document.documentElement.dataset.osDesktop?.includes('agenda')"
+            )
+        )
         self.assertIn("08:00–08:30", win.agenda.list.item(0).text())
         win.capture()
         self.wait(lambda: self.js("!!document.querySelector('dialog[open]')"))
@@ -580,8 +617,10 @@ class DesktopTest(unittest.TestCase):
             return actual_interact(view)
 
         win.interact = interact
-        win.sync()
-        self.wait(lambda: not win.syncing)
+        self.click_web(".desktop-trigger")
+        self.click_web("#desktop-tools [data-desktop-action=sync]")
+        self.wait(lambda: (notes / (DAY + ".md")).is_file() and not win.syncing)
+        self.assertEqual(win.view.geometry(), win.rect())
         text = (notes / (DAY + ".md")).read_text(encoding="utf8")
         self.assertIn("附注", text)
         self.assertIn("心情", text)
@@ -597,7 +636,8 @@ class DesktopTest(unittest.TestCase):
         win.bridge.poll()
         self.wait(lambda: not win.account)
         self.assertFalse(win.agenda.isVisible())
-        self.assertFalse(win.bar.isVisible())
+        self.wait(lambda: not self.js("!!document.querySelector('.desktop-trigger')"))
+        self.assertFalse(win.tools.state)
         self.assertFalse(win.prefs.root)
 
     def clean(self):

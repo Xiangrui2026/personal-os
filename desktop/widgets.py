@@ -28,7 +28,8 @@ from workspace import Preferences
 
 STYLE = """
 QWidget {font: 10pt "Microsoft YaHei UI"; color:#1b2a41;}
-QDialog, #bar, #agenda {background:#ffffff;}
+QDialog, #agenda {background:#ffffff;}
+QLabel#desktopFeedback {background:#1b2a41;color:white;padding:10px 16px;border-radius:10px;}
 QLabel#heading {font-size:15pt; font-weight:700;}
 QLabel#subtle {color:#60738e; font-size:9pt;}
 QLabel#brand {color:#1e55d5;font-weight:700;}
