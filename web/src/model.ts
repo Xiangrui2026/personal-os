@@ -296,12 +296,26 @@ function agenda(
   const plan = new Map(
     b.plans.filter((p) => p.date === date).map((p) => [p.task, p]),
   );
+  // A running timer is one record across midnight. Project it onto each
+  // affected day without creating plans, extra timers or duplicate check-ins.
+  const start = midnight(date);
+  const continued = new Set(
+    b.logs
+      .filter(
+        (l) =>
+          l.item &&
+          l.start < start &&
+          (l.end ?? l.autoUntil ?? (date <= today ? Infinity : 0)) > start,
+      )
+      .map((l) => l.item),
+  );
   const groups = new Map(b.groups.map((g) => [g.id, g.title]));
   const items: Row[] = [];
   for (const t of b.tasks) {
     const explicit = plan.get(t.id);
     const rule = t.repeat;
-    const scheduled = !!explicit || !!(rule && inRange(rule, date));
+    const carry = continued.has(t.id);
+    const scheduled = carry || !!explicit || !!(rule && inRange(rule, date));
     if (rule && !showSkipped && states.get(t.id) === "skip") continue;
     if (
       !scheduled &&
@@ -315,11 +329,13 @@ function agenda(
         ))
     )
       continue;
-    const slot = explicit ?? rule;
+    const slot = explicit ?? (rule && inRange(rule, date) ? rule : null);
     items.push({
       id: t.id,
       title: t.title,
-      time: slot?.stop ? slot.time + "–" + slot.stop : (slot?.time ?? ""),
+      time: slot?.stop
+        ? slot.time + "–" + slot.stop
+        : slot?.time || (carry ? "00:00" : ""),
       daily: !!rule?.check,
       isTask: true,
       recurring: !!rule,
@@ -329,7 +345,8 @@ function agenda(
       scheduled,
       caption:
         (groups.get(t.group) ?? "") +
-        (rule?.check ? " · 打卡" : rule ? " · 每日" : ""),
+        (rule?.check ? " · 打卡" : rule ? " · 每日" : "") +
+        (carry ? " · 跨日接续" : ""),
     });
   }
   for (const h of b.habits) {
@@ -363,7 +380,7 @@ export function rows(
   return agenda(b, date, calendar, today, false);
 }
 export function habitRows(b: Board, date: string, showSkipped = false) {
-  return agenda(b, date, true, date, showSkipped).filter((r) => r.daily);
+  return agenda(b, date, true, day(), showSkipped).filter((r) => r.daily);
 }
 export function tick(
   b: Board,
@@ -404,7 +421,12 @@ export function slices(b: Board, date: string, now: number) {
   const min = midnight(date),
     max = min + 86400000;
   return b.logs
-    .filter((l) => l.start < max && (l.end ?? now) > min && l.start <= now)
+    .filter(
+      (l) =>
+        l.start < max &&
+        (l.end === null ? now >= min : l.end > min) &&
+        l.start <= now,
+    )
     .map((l) => ({
       ...l,
       from: Math.max(min, l.start),

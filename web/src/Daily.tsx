@@ -256,6 +256,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
           <i className={l.live ? "pulse" : ""} />
           <div>
             <strong>{l.title}</strong>
+            {l.start < l.from && <small>跨日接续</small>}
             {!compact && (
               <small>
                 {clock(l.from)} –{" "}
@@ -269,7 +270,7 @@ function TimelineBody({ compact = false }: { compact?: boolean }) {
             {!compact && l.note && <RichView value={l.note} />}
           </div>
           <span>
-            {l.live ? elapsed(now - l.start) : duration(l.to - l.from)}
+            {l.live ? elapsed(now - l.from) : duration(l.to - l.from)}
           </span>
         </button>
       ))}

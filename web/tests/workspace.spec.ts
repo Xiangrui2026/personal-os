@@ -45,6 +45,53 @@ test.beforeEach(async ({ page, request }) => {
     throw e;
   });
 });
+test("midnight continues the same timer and task without copying a plan", async () => {
+  const today = day();
+  const start = midnight(today);
+  const yesterday = add(today, -1);
+  const log = {
+    id: "timer",
+    item: "task",
+    title: "夜读",
+    start: start - 600000,
+    end: null as number | null,
+    note: "笔记",
+  };
+  const board: Board = {
+    ...empty,
+    tasks: [
+      {
+        id: "task",
+        title: "夜读",
+        group: "g",
+        deadline: null,
+        done: false,
+        finished: null,
+      },
+    ],
+    plans: [{ task: "task", date: yesterday, time: "23:50" }],
+    logs: [log],
+  };
+  expect(rows(board, today, true)).toMatchObject([
+    { id: "task", time: "00:00" },
+  ]);
+  expect(rows(board, today)).toHaveLength(1);
+  expect(rows(board, add(today, 1))).toHaveLength(0);
+  expect(slices(board, yesterday, start + 300000)).toMatchObject([
+    { to: start, live: false },
+  ]);
+  expect(slices(board, today, start)).toMatchObject([
+    { id: "timer", from: start, live: true },
+  ]);
+  log.end = start + 300000;
+  expect(slices(board, today, log.end)).toMatchObject([
+    { from: start, to: log.end, live: false },
+  ]);
+  expect(rows(board, add(today, 1), true)).toHaveLength(0);
+  log.end = start;
+  expect(rows(board, today, true)).toHaveLength(0);
+  expect(board.plans).toHaveLength(1);
+});
 test("consecutive saves retain the account with a version-only server response", async ({
   page: p,
   request,

@@ -27,8 +27,10 @@ import {
 } from "lucide-react";
 import { api, aiRequest, ApiError, bindAccount } from "./api";
 import {
+  add,
   day,
   elapsed,
+  midnight,
   pageNames,
   rows,
   type Page,
@@ -329,13 +331,31 @@ function App() {
   }, []);
   useEffect(() => {
     if (!state) return;
-    let valid = true;
-    const check = async (event?: Event) => {
+    const rollover = () => {
       const d = day();
       if (d !== today) {
-        if (date === today) setDate(d);
+        setDate((selected) => (selected === today ? d : selected));
         changeDay(d);
       }
+    };
+    const timer = window.setTimeout(
+      rollover,
+      midnight(add(today, 1)) - Date.now() + 10,
+    );
+    document.addEventListener("visibilitychange", rollover);
+    window.addEventListener("focus", rollover);
+    window.addEventListener("personal-os:refresh", rollover);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", rollover);
+      window.removeEventListener("focus", rollover);
+      window.removeEventListener("personal-os:refresh", rollover);
+    };
+  }, [state?.account, today]);
+  useEffect(() => {
+    if (!state) return;
+    let valid = true;
+    const check = async (event?: Event) => {
       if (
         saving.current ||
         (document.hidden && event?.type !== "personal-os:refresh")
