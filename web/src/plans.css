@@ -653,3 +653,91 @@
 .idea-reader > :last-child {
   padding: 8px 24px 24px;
 }
+.procedure,
+.sop-choice,
+.sop-entry,
+.group-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.procedure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid #e1e9f4;
+  padding-top: 14px;
+}
+.procedure strong,
+.sop-choice summary {
+  font-size: 14px;
+  color: #365171;
+}
+.micro-line {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 32px;
+  gap: 8px;
+  align-items: center;
+}
+.micro-line input {
+  margin: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+}
+.micro-line input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  accent-color: var(--blue);
+}
+.micro-line input:checked + input {
+  color: #7889a1;
+  text-decoration: line-through;
+}
+.sop-choice {
+  border-radius: 11px;
+  background: #f3f7ff;
+  padding: 12px 14px;
+}
+.sop-choice summary,
+.sop-entry summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.sop-choice > div {
+  max-height: 210px;
+  overflow: auto;
+}
+.sop-choice button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  white-space: normal;
+}
+.sop-choice button:hover,
+.sop-choice button[aria-pressed="true"] {
+  color: var(--blue);
+  background: #e2edff;
+}
+.sop-entry,
+.group-note {
+  padding: 16px 20px;
+  margin: 12px 0;
+}
+.sop-entry summary {
+  margin-top: 8px;
+}
+.sop-entry .row,
+.sop-head {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sop-entry .actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.phone .plan-scopes {
+  gap: 10px;
+}

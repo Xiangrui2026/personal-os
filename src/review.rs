@@ -230,6 +230,11 @@ async fn run(s: &App, id: &str, p: &Period, extra: &str, automatic: bool) -> Res
         clean(&tx)?;
         tx.commit()
     })?;
+    if p.kind == "day"
+        && let Err(status) = crate::model::sop::generate(s, id, p.start).await
+    {
+        eprintln!("SOP generation skipped: {status}");
+    }
     Ok(())
 }
 
@@ -337,7 +342,10 @@ mod tests {
                 );
                 let system = b["messages"][0]["content"].as_str().unwrap();
                 let input = b["messages"][1]["content"].as_str().unwrap();
-                if system.contains("每日复盘助手") {
+                if system.contains("可复用的 SOP") {
+                    assert!(input.contains("摘录方法"));
+                    return ai::stream::mock(r#"[{"title":"论文阅读","steps":["摘要初筛","摘录方法"],"sources":["read"]}]"#);
+                } else if system.contains("每日复盘助手") {
                     assert!(system.contains("关注阅读进度"));
                     assert!(!input.contains("关注阅读进度"));
                 } else {
@@ -415,6 +423,28 @@ mod tests {
         run(&s, "alice", &p, "", true).await.unwrap();
         run(&s, "alice", &p, "", true).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 7);
+        let (version, mut board) = s.db.read("alice").unwrap();
+        board
+            .groups
+            .push(serde_json::from_value(json!({"id":"g","title":"fixture"})).unwrap());
+        board.tasks.push(
+            serde_json::from_value(json!({
+                "id":"read","title":"阅读文献","group":"g","done":false,"note":"- [x] 摘录方法",
+                "repeat":{"since":"2023-12-30","time":"","check":true}
+            }))
+            .unwrap(),
+        );
+        for date in ["2023-12-30", "2023-12-31"] {
+            board.ticks.push(
+                serde_json::from_value(json!({"habit":"read","date":date,"status":"done"}))
+                    .unwrap(),
+            );
+        }
+        s.db.save("alice", version, &board).unwrap();
+        run(&s, "alice", &p, "", true).await.unwrap();
+        run(&s, "alice", &p, "", true).await.unwrap();
+        assert_eq!(s.db.read("alice").unwrap().1.sops.len(), 1);
+        assert!(s.db.read("bob").unwrap().1.sops.is_empty());
         assert!(
             list(
                 State(s),

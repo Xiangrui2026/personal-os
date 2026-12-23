@@ -1,3 +1,4 @@
+import { SopLibrary, steps } from "./Procedure";
 import { paginate } from "./Pager";
 import { DesktopAction } from "./DesktopTools";
 import { useCalendarQueue } from "./CalendarQueue";
@@ -32,7 +33,7 @@ import { Checkbox, Empty, Progress, Section, useOS } from "./ui";
 import { TaskLine } from "./Daily";
 import { RichView } from "./Markdown";
 
-type Layer = "目标" | "任务组" | "任务";
+type Layer = "SOP" | "目标" | "任务组" | "任务";
 export function Plans() {
   const { board: b, open, today, go, save } = useOS();
   const waiting = unscheduled(b).length;
@@ -46,7 +47,7 @@ export function Plans() {
   const [parent, select] = useState<string | null>();
   const [group, enter] = useState<string>();
   const [query, search] = useState("");
-  const [pages, setPages] = useState({ 目标: 0, 任务组: 0, 任务: 0 });
+  const [pages, setPages] = useState({ SOP: 0, 目标: 0, 任务组: 0, 任务: 0 });
   function navigate(
     level: Layer,
     goal?: string | null,
@@ -117,7 +118,7 @@ export function Plans() {
   const goalPage = paginate(targets, pages.目标, turn, 8),
     groupPage = paginate(scope, pages.任务组, turn),
     taskPage = paginate(tasks, pages.任务, turn);
-  const tabs = ["目标", "任务组", "任务"] as const;
+  const tabs = ["目标", "任务组", "任务", "SOP"] as const;
   return (
     <div className="plans">
       <Section
@@ -154,14 +155,14 @@ export function Plans() {
       <input
         className="plan-search"
         type="search"
-        placeholder="搜索目标、任务组或任务"
-        aria-label="搜索目标、任务组或任务"
+        placeholder={layer === "SOP" ? "搜索 SOP" : "搜索目标、任务组或任务"}
+        aria-label={layer === "SOP" ? "搜索 SOP" : "搜索目标、任务组或任务"}
         value={query}
         onChange={(e) => {
           search(e.target.value);
           select(undefined);
           enter(undefined);
-          setPages({ 目标: 0, 任务组: 0, 任务: 0 });
+          setPages({ SOP: 0, 目标: 0, 任务组: 0, 任务: 0 });
         }}
       />
       <div className="plan-toolbar">
@@ -169,12 +170,12 @@ export function Plans() {
           {tabs.map((tab, i) => (
             <button
               key={tab}
-              aria-label={"全部" + tab}
+              aria-label={tab === "SOP" ? "SOP" : "全部" + tab}
               aria-pressed={layer === tab}
               onClick={() => navigate(tab)}
             >
               {tab}
-              <span>{counts[i]}</span>
+              {tab !== "SOP" && <span>{counts[i]}</span>}
             </button>
           ))}
         </div>
@@ -185,6 +186,13 @@ export function Plans() {
           </button>
         )}
       </div>
+      {layer === "SOP" && (
+        <SopLibrary
+          key={key}
+          query={key}
+          create={() => open({ kind: "sop" })}
+        />
+      )}
       {layer === "目标" && (
         <>
           <div className="goal-list">
@@ -303,6 +311,11 @@ export function Plans() {
                 {active.goal?.title ?? "独立任务组"}
               </div>
               <h2>{active.group.title}</h2>
+              {active.group.note && (
+                <section className="panel group-note">
+                  <RichView value={active.group.note} />
+                </section>
+              )}
             </>
           )}
           <div className="panel task-page">
@@ -330,6 +343,7 @@ export function Plans() {
                 >
                   <strong>{t.title}</strong>
                   <div className="meta">
+                    {t.note && <StepCount text={t.note} />}
                     {!active && (
                       <span>
                         {row.goal?.title ?? "独立任务组"} / {row.group.title}
@@ -494,5 +508,15 @@ export function Calendar() {
         </div>
       </div>
     </>
+  );
+}
+function StepCount({ text }: { text: string }) {
+  const list = steps(text).filter((s) => s.title.trim());
+  return (
+    <span>
+      {list.length
+        ? "微任务 " + list.filter((s) => s.done).length + "/" + list.length
+        : "有备注"}
+    </span>
   );
 }

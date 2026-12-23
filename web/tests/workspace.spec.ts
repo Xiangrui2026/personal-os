@@ -1349,3 +1349,50 @@ test("idea previews align and open the complete text across pages", async ({
   await button(p, "下一页").click();
   await expect(cards).toHaveCount(1);
 });
+test("SOP templates keep rich notes, draft choices and separate micro tasks", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建任务组").click();
+  await p.getByLabel("任务组名称").fill("研究");
+  await p.getByLabel("任务组备注", { exact: true }).fill("**资料说明**");
+  await save(p);
+  await button(p, "SOP").click();
+  await button(p, "新建 SOP").click();
+  await p.getByLabel("SOP 名称").fill("读文献");
+  await p.getByLabel("SOP 内容", { exact: true }).fill("**读方法**");
+  await p.getByLabel("微任务 1", { exact: true }).fill("摘录");
+  await p.getByLabel("勾选微任务 摘录").check();
+  await button(p, "添加微任务").click();
+  await p.getByLabel("微任务 2", { exact: true }).fill("评述");
+  await save(p);
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("临时想法");
+  await p.locator(".sop-choice summary").click();
+  await button(p, "读文献").click();
+  await expect(p.getByLabel("勾选微任务 摘录")).not.toBeChecked();
+  await p.getByLabel("微任务 2", { exact: true }).fill("写摘要");
+  await p.locator(".sop-choice summary").click();
+  await button(p, "从头写").click();
+  await expect(p.getByLabel("任务名称")).toHaveValue("临时想法");
+  await p.locator(".sop-choice summary").click();
+  await button(p, "读文献").click();
+  await p.getByLabel("勾选微任务 写摘要").check();
+  await save(p);
+  await p.reload();
+  await button(p, "全部任务组").click();
+  await button(p, "研究").click();
+  await expect(p.locator(".group-note strong")).toHaveText("资料说明");
+  await expect(p.locator(".task-page")).toContainText("微任务 1/2");
+  const { board } = await (await request.get("/api/board")).json();
+  expect(board.tasks[0].note).toContain("- [x] 写摘要");
+  expect(board.tasks[0].note).toContain("**读方法**");
+  expect(board.sops[0].body).toContain("- [x] 摘录");
+  expect(board.sops[0].body).toContain("评述");
+  await button(p, "SOP").click();
+  await button(p, "编辑 SOP 读文献").click();
+  await button(p, "删除").click();
+  await button(p, "确认删除").click();
+  await expect(p.locator(".sop-entry")).toHaveCount(0);
+});

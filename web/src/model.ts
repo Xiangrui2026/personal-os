@@ -8,10 +8,23 @@ type Legacy = {
 export type Rich = string | Legacy;
 type Dated = { created?: string; edited?: string };
 export type Goal = Dated & { id: string; title: string; body: Rich };
-export type Group = Dated & { id: string; title: string; goal: string | null };
+export type Sop = {
+  id: string;
+  title: string;
+  body: string;
+  generated?: string;
+  sources?: string[];
+};
+export type Group = Dated & {
+  note?: string;
+  id: string;
+  title: string;
+  goal: string | null;
+};
 export const importanceText = { high: "高", normal: "中", low: "低" } as const;
 export type Importance = keyof typeof importanceText;
 export type Task = Dated & {
+  note?: string;
   id: string;
   title: string;
   group: string;
@@ -56,6 +69,7 @@ export function links(ids: string[]) {
 export type Idea = { id: string; body: Rich; created: number };
 export type Entry = { date: string; topic: string; body: string };
 export type Board = {
+  sops?: Sop[];
   goals: Goal[];
   groups: Group[];
   tasks: Task[];
@@ -136,7 +150,9 @@ export const pageNames = {
 };
 export type Page = keyof typeof pageNames;
 export type Dialog = {
+  sop?: string;
   kind:
+    | "sop"
     | "goal"
     | "task"
     | "group"

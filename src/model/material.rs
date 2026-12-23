@@ -282,6 +282,12 @@ impl Board {
                 "任务 · {} · 组 {group} · {deadline} · {state}{pending}{importance}",
                 t.title
             ));
+            if !t.note.is_empty() {
+                out.push(format!(
+                    "任务备注与微任务（勾选是当前状态，不等于当天完成）：{}",
+                    t.note
+                ));
+            }
         }
         for g in &self.groups {
             if !groups.contains(&g.id) && !dated(g.created) && !dated(g.edited) {
@@ -296,6 +302,9 @@ impl Board {
                 })
                 .map_or("独立任务组", |n| n.as_str());
             out.push(format!("任务组 · {} · {target}", g.title));
+            if !g.note.is_empty() {
+                out.push(format!("任务组备注：{}", g.note));
+            }
         }
         for g in &self.goals {
             if goals.contains(&g.id) || dated(g.created) || dated(g.edited) {

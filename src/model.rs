@@ -1,6 +1,7 @@
 pub(crate) mod candidates;
 mod material;
 pub mod schedule;
+pub(crate) mod sop;
 use chrono::{Datelike, Days, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,6 +18,8 @@ pub(crate) fn beijing_day(at: chrono::DateTime<Utc>) -> NaiveDate {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Board {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sops: Vec<sop::Sop>,
     pub goals: Vec<Goal>,
     pub groups: Vec<Group>,
     pub tasks: Vec<Task>,
@@ -43,6 +46,8 @@ pub struct Goal {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Group {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    note: String,
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     created: Option<NaiveDate>,
@@ -61,6 +66,8 @@ pub enum Importance {
 
 #[derive(Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    note: String,
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     created: Option<NaiveDate>,
@@ -253,7 +260,10 @@ impl Board {
         let mut ticks = HashSet::new();
         let mut choices = HashSet::new();
         let mut entries = HashSet::new();
-        self.goals
+        self.sops.iter().all(|s| {
+            add(&s.id) && title(&s.title) && !s.body.trim().is_empty() && s.sources.len() <= 100
+        }) && self
+            .goals
             .iter()
             .all(|g| add(&g.id) && title(&g.title) && rich(&g.body, 0))
             && self.groups.iter().all(|g| {
@@ -385,6 +395,7 @@ mod tests {
     fn constraints() {
         let mut w = Board::default();
         w.groups.push(Group {
+            note: String::new(),
             id: "a".into(),
             created: None,
             edited: None,

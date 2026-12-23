@@ -1,6 +1,7 @@
+import { Procedure, fresh } from "./Procedure";
 import { LogFields, activity } from "./LogFields";
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { MarkdownEditor } from "./Markdown";
+import { MarkdownEditor, RichView } from "./Markdown";
 import { X, Square, CalendarPlus, Play, Trash2, Pencil } from "lucide-react";
 import { useOS } from "./ui";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./model";
 
 const labels = {
+  sop: " SOP",
   goal: "目标",
   group: "任务组",
   task: "任务",
@@ -63,12 +65,25 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     task = b.tasks.find((x) => x.id === item),
     habit = b.habits.find((x) => x.id === item),
     idea = b.ideas.find((x) => x.id === item);
+  const sop = b.sops?.find((s) => s.id === item);
+  const template = b.sops?.find((s) => s.id === m.sop);
+  const [source, pick] = useState(template?.id ?? "");
+  const [taskName, rename] = useState(task?.title ?? template?.title ?? "");
+  const drafts = useRef(new Map<string, [string, string]>());
+  const [find, filter] = useState("");
   const active = b.logs.find((l) => !l.end);
   const log = b.logs.find((l) => l.id === item) ?? (item ? undefined : active);
   const [switching, switchTo] = useState<ReturnType<typeof activity> | null>(
     null,
   );
-  const [doc, update] = useState(plain(goal?.body ?? idea?.body ?? rich()));
+  const [doc, update] = useState(
+    task?.note ??
+      group?.note ??
+      sop?.body ??
+      (template
+        ? fresh(template.body)
+        : plain(goal?.body ?? idea?.body ?? rich())),
+  );
   const [note, setNote] = useState(log?.note ?? "");
   const [selected, choose] = useState(
     item ?? b.tasks.find((t) => !t.done)?.id ?? "",
@@ -119,6 +134,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
       key = item ?? id(),
       now = Date.now();
     if (data.has("name") && !name) return fail("请填写名称");
+    if (kind === "sop" && !doc.trim()) return fail("请填写 SOP 内容");
     if (kind === "idea" && !plain(doc).trim()) return fail("先写下一点想法吧");
     if (kind === "task" && !selectedGroup && !val("newGroup"))
       return fail("请先填写任务组");
@@ -156,10 +172,21 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             else board.goals.push(obj);
             break;
           }
+          case "sop": {
+            const list = (board.sops ??= []);
+            if (sop)
+              Object.assign(
+                list.find((s) => s.id === item)!,
+                { title: name, body: doc },
+              );
+            else list.unshift({ id: key, title: name, body: doc });
+            break;
+          }
           case "group": {
             const obj = {
               id: key,
               title: name,
+              note: doc,
               goal: val("goal") || null,
               ...(group ? { edited: today } : { created: today }),
             };
@@ -184,6 +211,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               id: key,
               title: name,
               group: gr,
+              note: doc,
               deadline: val("deadline") || null,
               importance: (val("importance") || undefined) as
                 Importance | undefined,
@@ -263,6 +291,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
             else board.ideas.unshift({ id: key, body: doc, created: now });
             break;
           case "remove": {
+            if (sop) board.sops = board.sops?.filter((s) => s.id !== item);
             if (task) {
               board.tasks = board.tasks.filter((t) => t.id !== item);
               board.plans = board.plans.filter((p) => p.task !== item);
@@ -340,7 +369,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   );
   const removable =
     item &&
-    (kind === "goal" ||
+    (kind === "sop" ||
+      kind === "goal" ||
       kind === "task" ||
       kind === "idea" ||
       (kind === "group" && !b.tasks.some((t) => t.group === item)) ||
@@ -382,6 +412,12 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               />
             </>
           )}
+          {kind === "sop" && (
+            <>
+              {nameField("SOP 名称", sop?.title, "例如，精读一篇论文")}
+              <Procedure value={doc} onChange={update} label="SOP 内容" />
+            </>
+          )}
           {kind === "group" && (
             <>
               {nameField("任务组名称", group?.title)}
@@ -399,11 +435,84 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   ))}
                 </select>
               </label>
+              <strong>任务组备注</strong>
+              <MarkdownEditor
+                label="任务组备注"
+                value={doc}
+                onChange={update}
+                rows={5}
+                placeholder="记录目标、参考资料或共用说明…"
+              />
             </>
           )}
           {kind === "task" && (
             <>
-              {nameField("任务名称", task?.title, "写下具体的下一步")}
+              {!task && (
+                <details className="sop-choice">
+                  <summary>
+                    {source
+                      ? "已套用 · " +
+                        b.sops?.find((s) => s.id === source)?.title
+                      : "从头写"}
+                    　·　选择 SOP
+                  </summary>
+                  <input
+                    aria-label="搜索 SOP"
+                    placeholder="搜索 SOP"
+                    type="search"
+                    value={find}
+                    onChange={(e) => filter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.preventDefault();
+                    }}
+                  />
+                  <div>
+                    {[
+                      { id: "", title: "从头写", body: "" },
+                      ...(b.sops ?? []).filter((s) =>
+                        s.title
+                          .toLowerCase()
+                          .includes(find.trim().toLowerCase()),
+                      ),
+                    ].map((s) => (
+                      <button
+                        type="button"
+                        key={s.id}
+                        aria-pressed={s.id === source}
+                        onClick={(e) => {
+                          drafts.current.set(source, [taskName, doc]);
+                          const [title, body] = drafts.current.get(s.id) ?? [
+                            s.id ? s.title : "",
+                            fresh(s.body),
+                          ];
+                          rename(title);
+                          update(body);
+                          pick(s.id);
+                          filter("");
+                          e.currentTarget.closest("details")!.open = false;
+                        }}
+                      >
+                        {s.title}
+                      </button>
+                    ))}
+                  </div>
+                  {!b.sops?.length && (
+                    <small>在「目标与任务 → SOP」中添加常用流程。</small>
+                  )}
+                </details>
+              )}
+              <label>
+                任务名称
+                <input
+                  autoFocus
+                  required
+                  maxLength={160}
+                  name="name"
+                  value={taskName}
+                  onChange={(e) => rename(e.target.value)}
+                  placeholder="写下具体的下一步"
+                />
+              </label>
               <GroupPicker
                 value={selectedGroup}
                 choose={chooseGroup}
@@ -506,6 +615,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   )}
                 </>
               )}
+              <Procedure value={doc} onChange={update} label="任务备注" />
               {task && (
                 <button
                   type="button"
@@ -591,6 +701,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           )}
           {kind === "row" && target && (
             <>
+              {task?.note && <RichView value={task.note} />}
               <p>
                 {target.caption}
                 {target.deadline ? " · " + short(target.deadline) + "截止" : ""}
@@ -746,7 +857,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           {kind === "remove" && (
             <p>
               确定删除「
-              {goal?.title ??
+              {sop?.title ??
+                goal?.title ??
                 group?.title ??
                 task?.title ??
                 (idea ? "这条想法" : log?.title)}
