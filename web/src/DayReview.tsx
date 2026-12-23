@@ -1,9 +1,10 @@
+import { usePersonalReview } from "./PersonalReview";
 import { useEffect, useState } from "react";
 import { RefreshCw, Sparkles, NotebookTabs, ChevronRight } from "lucide-react";
 import { api } from "./api";
 import { useReviewStream } from "./ReviewStream";
 import { add, clock, day, type Report } from "./model";
-import { MarkdownEditor, RichView } from "./Markdown";
+import { RichView } from "./Markdown";
 import { useOS } from "./ui";
 
 type DailyData = {
@@ -15,7 +16,7 @@ type DailyData = {
 export function DayReview() {
   const { board, date, today, settings, go, notice } = useOS();
   const [data, show] = useState<DailyData>();
-  const [extra, edit] = useState<string>();
+
   const { busy, generate: stream, preview } = useReviewStream(date);
   const [error, fail] = useState("");
   const [refresh, reload] = useState(0);
@@ -41,15 +42,18 @@ export function DayReview() {
       window.clearInterval(timer);
     };
   }, [board, date, refresh]);
-  const report = data?.report;
+  const report = data?.report?.body ? data.report : null;
   const generated = report && day(report.created);
   const papers = data?.drafts;
-  const notes = extra ?? report?.extra ?? "";
+  const personal = usePersonalReview("day", date, data?.report, () =>
+    reload((n) => n + 1),
+  );
   async function generate() {
     if (!settings.configured) return go("settings");
     fail("");
     try {
-      await stream({ kind: "day", date, extra: notes });
+      if (!(await personal.persist())) return;
+      await stream({ kind: "day", date });
       reload((n) => n + 1);
       notice("每日复盘已保存到云端");
     } catch (e) {
@@ -119,26 +123,15 @@ export function DayReview() {
             <summary>查看当天复盘材料</summary>
             <pre>{data?.material || "暂无当日记录"}</pre>
             <small>
-              当前记录、尚未整理的草稿图片与补充材料将发给所选 AI
+              当前记录、尚未整理的草稿图片与个人复盘将发给所选 AI
               服务商，计时中记录按读取时长计算。
             </small>
           </details>
-          <details>
-            <summary>补充当天材料{notes.trim() ? " · 已填写" : ""}</summary>
-            <MarkdownEditor
-              label="当天补充材料"
-              value={notes}
-              onChange={edit}
-              rows={3}
-            />
-            <small>
-              生成时随报告保存。通用的每日补充提示词在 AI 设置中编辑。
-            </small>
-          </details>
+          {personal.editor}
           <div className="actions">
             <button
               className="soft"
-              disabled={busy || (!data && !error)}
+              disabled={personal.pending || busy || (!data && !error)}
               onClick={generate}
             >
               {busy ? <RefreshCw className="spin" /> : <Sparkles />}

@@ -52,6 +52,7 @@ type Props = {
   placeholder?: string;
   rows?: number;
   checklist?: boolean;
+  review?: boolean;
   name?: string;
 };
 export function MarkdownEditor({
@@ -61,6 +62,7 @@ export function MarkdownEditor({
   placeholder,
   rows = 5,
   checklist = true,
+  review = false,
   name,
 }: Props) {
   const [mode, setMode] = useState<"write" | "both" | "read">("write"),
@@ -98,6 +100,17 @@ export function MarkdownEditor({
       }}
     >
       <div className="tools">
+        {review && mode !== "read" && (
+          <button
+            className="review-heading"
+            type="button"
+            title="插入一级标题"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insert("# ", "\n\n", "复盘主题")}
+          >
+            复盘
+          </button>
+        )}
         {mode !== "read" &&
           tools
             .filter(([, Icon]) => checklist || Icon !== SquareCheck)

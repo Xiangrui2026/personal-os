@@ -4,7 +4,11 @@ import { RichView } from "./Markdown";
 
 export function useReviewStream(key: string) {
   const [live, set] = useState<{ key: string; label: string; text: string }>();
-  async function generate(body: { kind: string; date: string; extra: string }) {
+  async function generate(body: {
+    kind: string;
+    date: string;
+    extra?: string;
+  }) {
     let label = "正在连接",
       text = "";
     set({ key, label, text });

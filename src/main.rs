@@ -115,7 +115,12 @@ fn router(s: App) -> Router {
         .merge(drafts::routes())
         .merge(library::routes())
         .route("/api/daily", get(review::daily))
-        .route("/api/reviews", get(review::list).post(review::generate))
+        .route(
+            "/api/reviews",
+            get(review::list)
+                .post(review::generate)
+                .put(review::save_personal),
+        )
         .fallback_service(ServeDir::new("web/dist"))
         .layer(DefaultBodyLimit::max(4_500_000))
         .layer(middleware::map_response(security))

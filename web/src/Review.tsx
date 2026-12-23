@@ -1,3 +1,4 @@
+import { usePersonalReview } from "./PersonalReview";
 import { paginate } from "./Pager";
 import { ModelProfiles, blankModels } from "./ModelProfiles";
 import { DesktopAction } from "./DesktopTools";
@@ -324,8 +325,7 @@ export function Reviews() {
   const { key, start } = span(date, kind);
   const { busy: pending, generate: stream, preview } = useReviewStream(key);
   const report = reports.find((r) => r.key === key);
-  const [notes, edit] = useState<Record<string, string>>({});
-  const extra = notes[key] ?? report?.extra ?? "";
+  const personal = usePersonalReview(kind, date, report, load);
   function load() {
     return api<Report[]>("reviews")
       .then(set)
@@ -337,7 +337,8 @@ export function Reviews() {
   async function generate() {
     if (!settings.configured) return go("settings");
     try {
-      await stream({ kind, date, extra });
+      if (!(await personal.persist())) return;
+      await stream({ kind, date });
       await load();
       notice("复盘已生成");
     } catch (e) {
@@ -382,7 +383,7 @@ export function Reviews() {
           <h2>{periods[kind]}复盘</h2>
           <p className="muted">{range(key)}</p>
           {preview ??
-            (report && (
+            (report?.body && (
               <>
                 <RichView value={report.body} />
                 <small>
@@ -390,18 +391,13 @@ export function Reviews() {
                 </small>
               </>
             ))}
-          <h3>补充材料（可选）</h3>
-          <MarkdownEditor
-            label="补充材料"
-            value={extra}
-            onChange={(v) => edit({ ...notes, [key]: v })}
-          />
+          {start <= today && personal.editor}
           <p className="muted">
-            生成时会将本期目标与任务组、任务和日程、象限、打卡与跳过、计时与随笔、Idea、日记、整理后的草稿和补充材料发给所选
+            生成时会将本期目标与任务组、任务和日程、象限、打卡与跳过、计时与随笔、Idea、日记、整理后的草稿和个人复盘发给所选
             AI 服务商。周期复盘也会参考已生成的日报。重新生成会更新本期报告。
           </p>
           <button
-            disabled={pending || start > today}
+            disabled={personal.pending || pending || start > today}
             className="primary"
             onClick={generate}
           >
@@ -410,7 +406,7 @@ export function Reviews() {
               ? "生成中…"
               : !settings.configured
                 ? "配置 AI"
-                : report
+                : report?.body
                   ? "重新生成"
                   : "生成复盘"}
           </button>
@@ -418,7 +414,7 @@ export function Reviews() {
         <section className="panel archive">
           <h3>历史复盘</h3>
           {!reports.length && (
-            <p className="muted">已生成的复盘会显示在这里。</p>
+            <p className="muted">保存的个人复盘和 AI 报告会显示在这里。</p>
           )}
           {reports.map((r) => (
             <button
@@ -430,7 +426,10 @@ export function Reviews() {
               }}
             >
               {periods[r.key.split(":")[0] as Period]}复盘
-              <small>{range(r.key)}</small>
+              <small>
+                {range(r.key)}
+                {!r.body ? " · 手写" : ""}
+              </small>
             </button>
           ))}
         </section>
@@ -595,7 +594,7 @@ export function Preferences() {
           <span>
             云端自动复盘
             <small>
-              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记、草稿、阅读笔记、文献摘要和补充材料发送给所选服务商。每日分析会逐页识别草稿图片并将想法存入
+              将本期计划、日程、象限、打卡、活动与随笔、Idea、日记、草稿、阅读笔记、文献摘要和个人复盘发送给所选服务商。每日分析会逐页识别草稿图片并将想法存入
               Idea 速记。每天北京时间 00:00
               开始生成前一天的日报。周、月、季度、年度复盘会参考日报及原始记录，可能多次调用。
             </small>
@@ -615,7 +614,7 @@ export function Preferences() {
             placeholder="例如，关注每天的深度工作时长和论文进展，结尾列出最重要的下一步。"
           />
           <small>
-            每次生成日报时使用，仅对你的账号生效。只涉及某一天的事实请填入该日补充材料。
+            每次生成日报时使用，仅对你的账号生效。只涉及某一天的事实请填入该日个人复盘。
           </small>
         </label>
         <div className="actions">

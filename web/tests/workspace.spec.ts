@@ -727,8 +727,7 @@ test("daily board previews all inputs, shows the cloud report and separates prom
   const panel = p.getByRole("region", { name: "每日复盘" });
   await panel.getByText("查看当天复盘材料").click();
   await expect(panel.locator("pre")).toContainText("日复盘材料示例");
-  await panel.getByText("补充当天材料").click();
-  await panel.getByLabel("当天补充材料", { exact: true }).fill("补充事实");
+  await panel.getByLabel("我的复盘正文", { exact: true }).fill("补充事实");
   await button(p, "设置复盘服务").click();
   await p.getByText("查看每日复盘主提示词").click();
   await expect(p.getByText(/你是 Personal OS 的每日复盘助手/)).toBeVisible();
@@ -748,8 +747,7 @@ test("daily board previews all inputs, shows the cloud report and separates prom
   );
   await p.goto("/#daily");
   await expect(panel.locator("strong")).toContainText("当天整体情况");
-  await panel.getByText(/补充当天材料/).click();
-  await expect(panel.getByLabel("当天补充材料", { exact: true })).toHaveValue(
+  await expect(panel.getByLabel("我的复盘正文", { exact: true })).toHaveValue(
     "资料",
   );
   await button(p, "历史复盘").click();
@@ -1543,4 +1541,48 @@ test("task editor separates steps and notes and keeps actions in view", async ({
   const { board } = await (await request.get("/api/board")).json();
   expect(board.tasks[0].checklist).toHaveLength(2);
   expect(board.tasks[0].microDays[day()].done).toEqual([1]);
+});
+test("personal reflections save without AI, insert sections and stay scoped to each period", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#daily");
+  const editor = p.getByLabel("我的复盘正文", { exact: true });
+  await expect(editor).toBeVisible();
+  await p.waitForLoadState("networkidle");
+  await editor.fill("开头");
+  await editor.press("End");
+  await button(p, "复盘").click();
+  await expect(editor).toBeFocused();
+  await p.keyboard.insertText("阅读总结");
+  await editor.press("Control+End");
+  await p.keyboard.insertText("完成精读");
+  await button(p, "复盘").click();
+  await p.keyboard.insertText("明日计划");
+  const text = await editor.inputValue();
+  expect(text).toContain("开头\n# 阅读总结\n\n完成精读\n# 明日计划");
+  await button(p, "保存复盘").click();
+  await expect(p.locator(".personal-review [role=status]")).toHaveText(
+    "已保存",
+  );
+  await p.reload();
+  await expect(editor).toHaveValue(text);
+  await button(p, "预览我的复盘正文").click();
+  await expect(p.locator(".personal-review h1")).toHaveCount(2);
+  await p.goto("/#reviews");
+  await p.waitForLoadState("networkidle");
+  const week = "本周回顾 " + Date.now();
+  await editor.fill(week);
+  await button(p, "保存复盘").click();
+  await expect(p.locator(".personal-review [role=status]")).toHaveText(
+    "已保存",
+  );
+  await p.reload();
+  await expect(editor).toHaveValue(week);
+  await button(p, "每日复盘").click();
+  await expect(editor).toHaveValue(text);
+  const entry = (await (await request.get("/api/daily?date=" + day())).json())
+    .report;
+  expect(entry.extra).toBe(text);
+  expect(entry.body).toBe("");
 });

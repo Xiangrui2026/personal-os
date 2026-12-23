@@ -1977,3 +1977,40 @@ form label.tick-option {
   display: block;
   margin-top: 4px;
 }
+.personal-review {
+  margin: 14px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.personal-review header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.personal-review header h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.personal-review header .btn {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--blue);
+}
+.review-heading {
+  background: #e7efff;
+  color: #2356c9;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.personal-review > small {
+  display: block;
+  line-height: 1.6;
+  margin-top: 8px;
+}

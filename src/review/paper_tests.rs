@@ -254,7 +254,7 @@ async fn day_review_integrates_ocr_ideas_clips_and_late_edits_once() {
             .contains("已参考当天草稿")
     );
     assert!(report["material"].as_str().unwrap().contains("积分笔记"));
-    run(&s, ID, &period(), "", true).await.unwrap();
+    run(&s, ID, &period(), None, true).await.unwrap();
     assert_eq!(fixture.requests().len(), 2);
     let edit = json!({"version":2,"markdown":"手动修正公式 $x=2$"}).to_string();
     assert_eq!(
