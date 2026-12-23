@@ -77,13 +77,12 @@ export function Plans() {
     filter ? r.goal === filter : parent !== null || !r.goal,
   );
   const active = groups.find((r) => r.group.id === group);
-  const allTasks = matching.flatMap((row) =>
-    row.items
-      .filter(
-        (t) => hit(t.title) || hit(row.group.title) || hit(row.goal?.title),
-      )
-      .map((t) => ({ row, t })),
-  );
+  const allTasks = [];
+  for (const row of matching) {
+    const match = hit(row.group.title) || hit(row.goal?.title);
+    for (const t of row.items)
+      if (match || hit(t.title)) allTasks.push({ row, t });
+  }
   const tasks = active ? allTasks.filter((x) => x.row === active) : allTasks;
   const counts = [targets.length, matching.length, allTasks.length];
   const previous = useRef(b);
@@ -98,7 +97,7 @@ export function Plans() {
       b.groups.length > old.groups.length &&
       b.tasks.length === old.tasks.length
     ) {
-      const goal = b.groups.at(-1)?.goal;
+      const goal = b.groups[b.groups.length - 1]?.goal;
       search("");
       navigate("任务组", goal);
       setPages((p) => ({

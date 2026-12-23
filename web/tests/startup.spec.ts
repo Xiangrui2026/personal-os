@@ -41,6 +41,11 @@ test("cold start on a WebView without newer built-ins", async ({ page }) => {
   await expect(page.locator(".katex").first()).toBeVisible();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.goto("/#plans");
+  await page.getByRole("button", { name: "新建任务", exact: true }).click();
+  await page.getByLabel("微任务 1", { exact: true }).fill("检查兼容性");
+  await page.getByLabel("勾选微任务 检查兼容性").check();
+  await expect(page.locator(".task-steps h3")).toContainText("1 / 1");
   expect(errors).toEqual([]);
 });
 

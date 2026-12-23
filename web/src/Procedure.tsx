@@ -5,17 +5,28 @@ import { MarkdownEditor, RichView } from "./Markdown";
 import { useOS } from "./ui";
 import { paginate } from "./Pager";
 
-// Keep a single Markdown document. Both editors operate on the same checklist lines.
+// Read legacy notes, SOPs and dated snapshots without requiring Array.flatMap.
 const line = /^(\s*[-*+] )\[([xX ])\]\s?(.*)$/;
 export function steps(text: string) {
   let fenced = false;
-  return text.split("\n").flatMap((raw, index) => {
+  const result: {
+    index: number;
+    prefix: string;
+    done: boolean;
+    title: string;
+  }[] = [];
+  text.split("\n").forEach((raw, index) => {
     if (/^\s*(~~~|```)/.test(raw)) fenced = !fenced;
     const match = !fenced && raw.match(line);
-    return match
-      ? [{ index, prefix: match[1], done: match[2] !== " ", title: match[3] }]
-      : [];
+    if (match)
+      result.push({
+        index,
+        prefix: match[1],
+        done: match[2] !== " ",
+        title: match[3],
+      });
   });
+  return result;
 }
 export function splitDoc(text: string) {
   const list = steps(text);
@@ -25,7 +36,7 @@ export function splitDoc(text: string) {
       .split("\n")
       .filter((_, i) => !idx.has(i))
       .join("\n")
-      .trimEnd(),
+      .replace(/\s+$/, ""),
     checklist: list.map(({ title, done }) => ({ title, done })),
   };
 }
@@ -130,7 +141,7 @@ export function Procedure({
               disabled={!items.length}
               onClick={() => {
                 lines.splice(index, 1);
-                onChange(lines.join("\n").trimEnd());
+                onChange(lines.join("\n").replace(/\s+$/, ""));
               }}
             >
               <X />
@@ -206,7 +217,11 @@ export function SopLibrary({
   );
 }
 function checked(text: string) {
-  return steps(text).flatMap((step, i) => (step.done ? [i] : []));
+  const indices: number[] = [];
+  steps(text).forEach((step, i) => {
+    if (step.done) indices.push(i);
+  });
+  return indices;
 }
 function base(days: MicroDays, date: string) {
   const key = Object.keys(days)
