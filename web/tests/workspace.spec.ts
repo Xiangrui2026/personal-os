@@ -1463,7 +1463,16 @@ test("daily micro tasks reset without losing history or changing SOP copies", as
     .locator(".quadrants")
     .getByText("练习微积分", { exact: true })
     .click();
-  await p.getByRole("dialog").getByLabel("求导", { exact: true }).check();
+  await p.route("**/api/board", async (route) => {
+    if (route.request().method() === "PUT")
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.continue();
+  });
+  const check = p.getByRole("dialog").getByLabel("求导", { exact: true });
+  await check.check();
+  await expect(check).toBeChecked();
+  await expect(check).toBeEnabled();
+  await expect(check).toBeChecked();
   await expect.poll(() => material(day())).toContain("已勾选 2/2");
   expect(await material(yesterday)).toContain("已勾选 1/2");
 });

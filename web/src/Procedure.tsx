@@ -351,7 +351,8 @@ export function ExtractSop({
 }
 export function TaskNote({ task, date }: { task: Task; date: string }) {
   const { save, today, busy } = useOS();
-  const text = noteOn(task, date);
+  const [pending, setPending] = useState<string>();
+  const text = pending ?? noteOn(task, date);
   const items = steps(text);
   if (!items.length) return text ? <RichView value={text} /> : null;
   const lines = text.split("\n");
@@ -368,20 +369,25 @@ export function TaskNote({ task, date }: { task: Task; date: string }) {
               <input
                 type="checkbox"
                 checked={done}
-                disabled={busy || date > today}
-                onChange={() => {
+                disabled={busy || pending !== undefined || date > today}
+                onChange={async () => {
                   lines[index] = prefix + (done ? "[ ] " : "[x] ") + title;
                   const value = lines.join("\n");
-                  save((b) => {
-                    const t = b.tasks.find((t) => t.id === task.id)!;
-                    Object.assign(
-                      t,
-                      t.repeat
-                        ? recordDay(t, value, date, today, t.repeat.since)
-                        : { note: value },
-                      { edited: today },
-                    );
-                  });
+                  setPending(value);
+                  try {
+                    await save((b) => {
+                      const t = b.tasks.find((t) => t.id === task.id)!;
+                      Object.assign(
+                        t,
+                        t.repeat
+                          ? recordDay(t, value, date, today, t.repeat.since)
+                          : { note: value },
+                        { edited: today },
+                      );
+                    });
+                  } finally {
+                    setPending(undefined);
+                  }
                 }}
               />
               {title}
