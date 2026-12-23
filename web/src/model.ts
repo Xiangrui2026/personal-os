@@ -26,6 +26,7 @@ export const importanceText = { high: "高", normal: "中", low: "低" } as cons
 export type Importance = keyof typeof importanceText;
 export type MicroDays = Record<string, { body?: string; done: number[] }>;
 export type Task = Dated & {
+  checklist?: { title: string; done: boolean }[];
   microDays?: MicroDays;
   note?: string;
   id: string;

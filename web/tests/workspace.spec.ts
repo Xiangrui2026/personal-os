@@ -198,6 +198,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await save(p);
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("整理样本");
+  await button(p, "时间与循环").click();
   await p.getByLabel("截止日期").fill(add(day(), 3));
   await p.getByLabel("安排日期").fill(day());
   await save(p);
@@ -656,6 +657,7 @@ test("a repeating task shares check-in state and a linked timer, once per day", 
   await p.goto("/#plans");
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("练琴");
+  await button(p, "时间与循环").click();
   await p.getByLabel("每日循环").check();
   await p.getByLabel("加入每日打卡").check();
   await p.getByLabel("时间（可选）", { exact: true }).fill("09:20");
@@ -696,6 +698,7 @@ test("fixed windows allow adjacent slots and reject overlapping saves", async ({
   const create = async (title: string, start: string, stop: string) => {
     await button(p, "新建任务").click();
     await p.getByLabel("任务名称").fill(title);
+    await button(p, "时间与循环").click();
     await p.getByLabel("安排日期").fill(add(day(), 2));
     await p.getByLabel("时间（可选）", { exact: true }).fill(start);
     await p.getByLabel("结束时间（可选）").fill(stop);
@@ -891,11 +894,13 @@ test("unplanned tasks stay off the calendar until dropped or assigned", async ({
   await p.goto("/#plans");
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("选一篇论文");
+  await button(p, "时间与循环").click();
   await expect(p.getByLabel("截止日期")).toHaveValue("");
   await expect(p.getByLabel("安排日期")).toHaveValue("");
   await save(p);
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("整理摄影器材");
+  await button(p, "时间与循环").click();
   await p.getByLabel("截止日期").fill(add(day(), 10));
   await save(p);
   await button(p, "待安排 · 2").click();
@@ -945,6 +950,7 @@ test.describe("touch calendar", () => {
     await p.goto("/#calendar");
     await button(p, "添加待安排任务").tap();
     await p.getByLabel("任务名称").fill("联系导师");
+    await button(p, "时间与循环").click();
     await expect(p.getByLabel("安排日期")).toHaveValue("");
     await save(p);
     await p.evaluate(() => window.scrollTo(0, 0));
@@ -996,6 +1002,7 @@ test("typed importance survives editing, influences the matrix and can be cleare
   await p.goto("/#daily");
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("回收包装");
+  await button(p, "时间与循环").click();
   await expect(p.getByLabel("重要性")).toHaveValue("");
   await p.getByLabel("重要性").selectOption("low");
   await p.getByLabel("截止日期").fill(day());
@@ -1008,6 +1015,7 @@ test("typed importance survives editing, influences the matrix and can be cleare
     .locator(".task-page .taskline")
     .getByText("回收包装", { exact: true })
     .click();
+  await button(p, "时间与循环").click();
   await expect(p.getByLabel("重要性")).toHaveValue("low");
   await p.getByLabel("重要性").selectOption("high");
   await save(p);
@@ -1019,6 +1027,7 @@ test("typed importance survives editing, influences the matrix and can be cleare
     .locator(".task-page .taskline")
     .getByText("回收包装", { exact: true })
     .click();
+  await button(p, "时间与循环").click();
   await p.getByLabel("重要性").selectOption("");
   await save(p);
   const { board } = await (await request.get("/api/board")).json();
@@ -1035,6 +1044,7 @@ async function fillBacklog(p: Page) {
   ].entries()) {
     await button(p, "新建任务").click();
     await p.getByLabel("任务名称").fill(title);
+    await button(p, "时间与循环").click();
     if (i === 0) await p.getByLabel("重要性").selectOption("low");
     if (i === 1) await p.getByLabel("重要性").selectOption("high");
     if (i === 2) await p.getByLabel("截止日期").fill(day());
@@ -1389,7 +1399,11 @@ test("SOP templates keep rich notes, draft choices and separate micro tasks", as
   await expect(p.locator(".group-note strong")).toHaveText("资料说明");
   await expect(p.locator(".task-page")).toContainText("微任务 1/2");
   const { board } = await (await request.get("/api/board")).json();
-  expect(board.tasks[0].note).toContain("- [x] 写摘要");
+  expect(board.tasks[0].checklist).toEqual([
+    { title: "摘录", done: false },
+    { title: "写摘要", done: true },
+  ]);
+  expect(board.tasks[0].note).not.toContain("写摘要");
   expect(board.tasks[0].note).toContain("**读方法**");
   expect(board.sops[0].body).toContain("- [x] 摘录");
   expect(board.sops[0].body).toContain("评述");
@@ -1439,7 +1453,7 @@ test("daily micro tasks reset without losing history or changing SOP copies", as
   await save(p);
   await expect(row).toContainText("微任务 1/2");
   await row.click();
-  await p.locator(".micro-history summary").click();
+  await button(p, "历史记录").click();
   await p.getByLabel("微任务记录日期").fill(yesterday);
   await expect(p.locator(".micro-history")).toContainText("☑ 求导");
   await expect(p.locator(".micro-history")).toContainText("☐ 订正");
@@ -1475,4 +1489,58 @@ test("daily micro tasks reset without losing history or changing SOP copies", as
   await expect(check).toBeChecked();
   await expect.poll(() => material(day())).toContain("已勾选 2/2");
   expect(await material(yesterday)).toContain("已勾选 1/2");
+});
+test("task editor separates steps and notes and keeps actions in view", async ({
+  page: p,
+  request,
+}) => {
+  await p.goto("/#plans");
+  await button(p, "新建任务").click();
+  await p.getByLabel("任务名称").fill("阅读两本《无机化学》结构化学部分");
+  await p.getByLabel("任务组名称").fill("复习化学原理与结构基础");
+  await p.getByLabel("微任务 1", { exact: true }).fill("整理概念");
+  await p.getByLabel("微任务 1", { exact: true }).press("Enter");
+  await p.getByLabel("微任务 2", { exact: true }).fill("阅读章节");
+  await p.getByLabel("勾选微任务 整理概念").check();
+  await button(p, "排序微任务 2").dragTo(button(p, "排序微任务 1"));
+  await expect(p.getByLabel("微任务 1", { exact: true })).toHaveValue(
+    "阅读章节",
+  );
+  await button(p, "排序微任务 1").press("ArrowDown");
+  await expect(p.getByLabel("微任务 1", { exact: true })).toHaveValue(
+    "整理概念",
+  );
+  await button(p, "排序微任务 2").press("ArrowUp");
+  await expect(p.getByLabel("微任务 1", { exact: true })).toHaveValue(
+    "阅读章节",
+  );
+  await p.getByLabel("任务备注", { exact: true }).fill("**参考书** · 第 3 章");
+  await button(p, "时间与循环").click();
+  await p.getByLabel("每日循环").check();
+  await button(p, "任务内容").click();
+  await expect(p.getByLabel("勾选微任务 整理概念")).toBeChecked();
+  await save(p);
+  await button(p, "全部任务").click();
+  await p.locator(".task-page .linebody").click();
+  await expect(p.getByLabel("任务备注", { exact: true })).toHaveValue(
+    "**参考书** · 第 3 章",
+  );
+  await expect(p.getByLabel("微任务 2", { exact: true })).toHaveValue(
+    "整理概念",
+  );
+  const dialog = p.getByRole("dialog");
+  await dialog.screenshot({ path: "test-results/editor-wide.png" });
+  await p.setViewportSize({ width: 375, height: 720 });
+  await dialog.screenshot({ path: "test-results/editor-phone.png" });
+  await expect(button(p, "保存")).toBeInViewport();
+  await expect(dialog).toHaveCSS("width", "375px");
+  for (let i = 0; i < 10; i++) await button(p, "添加微任务").click();
+  await expect(button(p, "保存")).toBeInViewport();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await save(p);
+  const { board } = await (await request.get("/api/board")).json();
+  expect(board.tasks[0].checklist).toHaveLength(2);
+  expect(board.tasks[0].microDays[day()].done).toEqual([1]);
 });

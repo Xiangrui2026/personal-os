@@ -17,6 +17,28 @@ export function steps(text: string) {
       : [];
   });
 }
+export function splitDoc(text: string) {
+  const list = steps(text);
+  const idx = new Set(list.map((s) => s.index));
+  return {
+    note: text
+      .split("\n")
+      .filter((_, i) => !idx.has(i))
+      .join("\n")
+      .trimEnd(),
+    checklist: list.map(({ title, done }) => ({ title, done })),
+  };
+}
+export function joinDoc({ note, checklist }: Pick<Task, "note" | "checklist">) {
+  return [
+    note,
+    ...(checklist ?? [])
+      .filter((s) => s.title.trim())
+      .map((s) => (s.done ? "- [x] " + s.title : "- [ ] " + s.title)),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 export function fresh(text: string) {
   const lines = text.split("\n");
   for (const step of steps(text))
@@ -194,7 +216,7 @@ function base(days: MicroDays, date: string) {
   return key ? days[key].body! : "";
 }
 export function noteOn(task: Task, date: string) {
-  const text = task.note ?? "";
+  const text = joinDoc(task);
   if (!task.repeat) return text;
   const days = task.microDays;
   if (!days || !Object.keys(days).length)
@@ -218,14 +240,14 @@ export function recordDay(
 ) {
   const days: MicroDays = { ...task?.microDays };
   const body = fresh(doc);
-  if (!Object.keys(days).length && task?.repeat && task.note) {
+  if (!Object.keys(days).length && task?.repeat && joinDoc(task)) {
     const first = task.repeat.since;
     const legacy = task.edited ?? task.created;
-    days[first] = { body: fresh(task.note), done: [] };
+    days[first] = { body: fresh(joinDoc(task)), done: [] };
     if (legacy && legacy >= first)
-      days[legacy] = { ...days[legacy], done: checked(task.note) };
+      days[legacy] = { ...days[legacy], done: checked(joinDoc(task)) };
   }
-  if (!Object.keys(days).length && !steps(body).length) return { note: body };
+  if (!Object.keys(days).length && !steps(body).length) return splitDoc(body);
   if (!Object.keys(days).length && since < date && !task?.repeat)
     days[since] = { body, done: [] };
   const old = base(days, date);
@@ -236,7 +258,7 @@ export function recordDay(
   }
   days[date] = { ...days[date], done: checked(doc) };
   if (body !== old || days[date].body !== undefined) days[date].body = body;
-  return { note: base(days, "9999-12-31"), microDays: days };
+  return { ...splitDoc(base(days, "9999-12-31")), microDays: days };
 }
 
 export function History({ task, today }: { task: Task; today: string }) {
@@ -244,8 +266,8 @@ export function History({ task, today }: { task: Task; today: string }) {
   if (task.repeat && task.repeat.since > today) return null;
   const items = steps(noteOn(task, selected)).filter((s) => s.title.trim());
   return (
-    <details className="micro-history">
-      <summary>查看每日微任务记录</summary>
+    <section className="micro-history">
+      <strong>每日微任务记录</strong>
       <input
         aria-label="微任务记录日期"
         type="date"
@@ -268,11 +290,12 @@ export function History({ task, today }: { task: Task; today: string }) {
       ) : (
         <p>当日没有微任务</p>
       )}
-    </details>
+    </section>
   );
 }
 
 export function ExtractSop({
+  onExit,
   task,
   title,
   doc,
@@ -280,11 +303,12 @@ export function ExtractSop({
   task: Task;
   title: string;
   doc: string;
+  onExit?: () => void;
 }) {
   const { save, busy } = useOS();
-  const [show, toggle] = useState(false);
-  const [name, rename] = useState("");
-  const [body, edit] = useState("");
+  const [show, toggle] = useState(!!onExit);
+  const [name, rename] = useState(onExit ? title : "");
+  const [body, edit] = useState(onExit ? fresh(doc) : "");
   const [error, fail] = useState("");
   return (
     <div className="extract-sop">
@@ -292,6 +316,7 @@ export function ExtractSop({
         className="btn"
         type="button"
         onClick={() => {
+          if (onExit) return onExit();
           toggle(!show);
           rename(title);
           edit(fresh(doc));
@@ -339,7 +364,10 @@ export function ExtractSop({
                   sources: [task.id],
                 });
               }, "已保存到 SOP 库");
-              if (ok) toggle(false);
+              if (ok) {
+                toggle(false);
+                onExit?.();
+              }
             }}
           >
             保存到 SOP 库
@@ -381,7 +409,7 @@ export function TaskNote({ task, date }: { task: Task; date: string }) {
                         t,
                         t.repeat
                           ? recordDay(t, value, date, today, t.repeat.since)
-                          : { note: value },
+                          : splitDoc(value),
                         { edited: today },
                       );
                     });

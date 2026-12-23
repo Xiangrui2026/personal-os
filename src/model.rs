@@ -74,6 +74,8 @@ pub enum Importance {
 
 #[derive(Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    checklist: Vec<micro::Step>,
     #[serde(
         default,
         rename = "microDays",

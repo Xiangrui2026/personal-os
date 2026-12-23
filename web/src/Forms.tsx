@@ -1,5 +1,8 @@
+import { TaskContent } from "./TaskContent";
 import {
   Procedure,
+  splitDoc,
+  joinDoc,
   fresh,
   noteOn,
   recordDay,
@@ -93,7 +96,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           : today
         : date),
   );
-  const [doc, update] = useState(
+  const [raw, update] = useState(
     (task ? noteOn(task, progressDate) : undefined) ??
       group?.note ??
       sop?.body ??
@@ -101,6 +104,21 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
         ? fresh(template.body)
         : plain(goal?.body ?? idea?.body ?? rich())),
   );
+  const [draft, setDraft] = useState(() =>
+    splitDoc(kind === "task" ? raw : ""),
+  );
+  const doc = kind === "task" ? joinDoc(draft) : raw;
+  const [panel, setPanel] = useState("content");
+  const records =
+    panel === "history"
+      ? b.logs
+          .filter((l) => item && linkedItems(l).includes(item))
+          .sort((a, b) => b.start - a.start)
+      : [];
+  function tab(next: string) {
+    setPanel(next);
+    ref.current?.querySelector(".fields")?.scrollTo(0, 0);
+  }
   const [note, setNote] = useState(log?.note ?? "");
   const [selected, choose] = useState(
     item ?? b.tasks.find((t) => !t.done)?.id ?? "",
@@ -145,6 +163,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   };
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (panel === "sop") return;
     const data = new FormData(e.currentTarget);
     const val = (name: string) => String(data.get(name) ?? "").trim();
     const name = val("name"),
@@ -244,7 +263,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                     today,
                     val("since"),
                   )
-                : { note: doc }),
+                : splitDoc(doc)),
               deadline: val("deadline") || null,
               importance: (val("importance") || undefined) as
                 Importance | undefined,
@@ -414,19 +433,71 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   const rule = b.tasks.find((t) => t.id === selected)?.repeat;
   const repeated = !!rule && inRange(rule, planDate);
   return (
-    <dialog ref={ref} onCancel={() => open(null)} aria-label={title}>
-      <form onSubmit={submit} onChange={() => fail("")}>
+    <dialog
+      className={kind === "task" ? "task-editor" : undefined}
+      ref={ref}
+      onCancel={(e) => {
+        if (panel === "sop") {
+          e.preventDefault();
+          tab("content");
+        } else open(null);
+      }}
+      aria-label={title}
+    >
+      <form
+        onInvalid={(e) => {
+          if (
+            kind === "task" &&
+            (e.target as HTMLElement).closest(".timing-panel")
+          )
+            tab("time");
+        }}
+        onSubmit={submit}
+        onChange={() => fail("")}
+      >
         <div className="dialog-head">
-          <h2>{title}</h2>
+          <h2>{panel === "sop" ? "提取为 SOP" : title}</h2>
+          {kind === "task" && task && panel !== "sop" && (
+            <>
+              <span className="spacer" />
+              <button
+                className="icon"
+                type="button"
+                aria-label="删除"
+                title="删除任务"
+                onClick={() => open({ kind: "remove", id: item })}
+              >
+                <Trash2 />
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="icon"
-            onClick={() => open(null)}
+            onClick={() => (panel === "sop" ? tab("content") : open(null))}
             aria-label="关闭"
           >
             <X />
           </button>
         </div>
+        {kind === "task" && panel !== "sop" && (
+          <div className="editor-tabs" role="group" aria-label="任务编辑分区">
+            {[
+              ["content", "任务内容"],
+              ["time", "时间与循环"],
+              ...(task ? [["history", "历史记录"]] : []),
+            ].map(([key, text]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={panel === key}
+                onClick={() => tab(key)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="fields">
           {kind === "examples" && (
             <p>
@@ -490,8 +561,39 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               />
             </>
           )}
+
           {kind === "task" && (
             <>
+              <div hidden={panel === "sop"} className="task-identity">
+                <label>
+                  任务名称
+                  <input
+                    autoFocus
+                    required
+                    maxLength={160}
+                    name="name"
+                    value={taskName}
+                    onChange={(e) => rename(e.target.value)}
+                    placeholder="写下具体的下一步"
+                  />
+                </label>
+                <GroupPicker
+                  value={selectedGroup}
+                  choose={chooseGroup}
+                  parent={parentGoal?.title}
+                />
+                {!selectedGroup && (
+                  <label>
+                    任务组名称
+                    <input
+                      required
+                      name="newGroup"
+                      defaultValue={parentGoal ? "目标任务" : "日常事务"}
+                      maxLength={100}
+                    />
+                  </label>
+                )}
+              </div>
               {!task && (
                 <details className="sop-choice">
                   <summary>
@@ -531,7 +633,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                             fresh(s.body),
                           ];
                           rename(title);
-                          update(body);
+                          setDraft(splitDoc(body));
+                          tab("content");
                           pick(s.id);
                           filter("");
                           e.currentTarget.closest("details")!.open = false;
@@ -546,139 +649,152 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   )}
                 </details>
               )}
-              <label>
-                任务名称
-                <input
-                  autoFocus
-                  required
-                  maxLength={160}
-                  name="name"
-                  value={taskName}
-                  onChange={(e) => rename(e.target.value)}
-                  placeholder="写下具体的下一步"
+
+              <div className="editor-panel" hidden={panel !== "content"}>
+                <TaskContent
+                  items={draft.checklist}
+                  change={(checklist) => setDraft({ ...draft, checklist })}
+                  note={draft.note}
+                  edit={(note) => setDraft({ ...draft, note })}
+                  day={
+                    repeat
+                      ? task?.repeat
+                        ? progressDate
+                        : "每日循环"
+                      : undefined
+                  }
                 />
-              </label>
-              <GroupPicker
-                value={selectedGroup}
-                choose={chooseGroup}
-                parent={parentGoal?.title}
-              />
-              {!selectedGroup && (
-                <label>
-                  任务组名称
-                  <input
-                    required
-                    name="newGroup"
-                    defaultValue={parentGoal ? "目标任务" : "日常事务"}
-                    maxLength={100}
-                  />
-                </label>
-              )}
-              <div className="split">
-                {dField(
-                  "截止日期（可选）",
-                  "deadline",
-                  task?.deadline ?? "",
-                  false,
-                )}
-                <label>
-                  重要性
-                  <select
-                    name="importance"
-                    defaultValue={task?.importance ?? ""}
-                  >
-                    <option value="">自动判断</option>
-                    <option value="high">高</option>
-                    <option value="normal">中</option>
-                    <option value="low">低</option>
-                  </select>
-                </label>
               </div>
-              <div className="split">
-                <label className="tick-option">
-                  <input
-                    type="checkbox"
-                    checked={repeat}
-                    onChange={(e) => setRepeat(e.target.checked)}
-                  />
-                  每日循环
-                </label>
-                {repeat && (
+              <div
+                className="editor-panel timing-panel"
+                hidden={panel !== "time"}
+              >
+                <div className="split">
+                  {dField(
+                    "截止日期（可选）",
+                    "deadline",
+                    task?.deadline ?? "",
+                    false,
+                  )}
+                  <label>
+                    重要性
+                    <select
+                      name="importance"
+                      defaultValue={task?.importance ?? ""}
+                    >
+                      <option value="">自动判断</option>
+                      <option value="high">高</option>
+                      <option value="normal">中</option>
+                      <option value="low">低</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="split">
                   <label className="tick-option">
                     <input
                       type="checkbox"
-                      name="check"
-                      defaultChecked={task?.repeat?.check}
+                      checked={repeat}
+                      onChange={(e) => setRepeat(e.target.checked)}
                     />
-                    加入每日打卡
+                    每日循环
                   </label>
+                  {repeat && (
+                    <label className="tick-option">
+                      <input
+                        type="checkbox"
+                        name="check"
+                        defaultChecked={task?.repeat?.check}
+                      />
+                      加入每日打卡
+                    </label>
+                  )}
+                </div>
+                {repeat && (
+                  <>
+                    <div className="split">
+                      {dField("循环开始", "since", task?.repeat?.since ?? date)}
+                      {dField(
+                        "循环至（可选）",
+                        "through",
+                        task?.repeat?.until ? add(task.repeat.until, -1) : "",
+                        false,
+                      )}
+                    </div>
+                    {slotFields(task?.repeat)}
+                    <small>
+                      每天独立完成，留空结束日期将持续循环。截止日期只作提醒。
+                    </small>
+                  </>
+                )}
+                {!task && !repeat && (
+                  <>
+                    <label>
+                      安排日期（可选）
+                      <input
+                        name="date"
+                        type="date"
+                        value={scheduleDate}
+                        onChange={(e) => setScheduleDate(e.target.value)}
+                      />
+                    </label>
+                    {scheduleDate ? (
+                      <>
+                        <button
+                          className="text-btn clear-date"
+                          type="button"
+                          onClick={() => setScheduleDate("")}
+                        >
+                          先不安排日期
+                        </button>
+                        {slotFields()}
+                      </>
+                    ) : (
+                      <small>
+                        先放在日历的「待安排」里，想好后拖到某一天。截止日只作提醒。
+                      </small>
+                    )}
+                  </>
+                )}
+                {task && (
+                  <button
+                    type="button"
+                    className="soft"
+                    onClick={() => open({ kind: "schedule", id: item, date })}
+                  >
+                    <CalendarPlus />
+                    安排到日历
+                  </button>
                 )}
               </div>
-              {repeat && (
-                <>
-                  <div className="split">
-                    {dField("循环开始", "since", task?.repeat?.since ?? date)}
-                    {dField(
-                      "循环至（可选）",
-                      "through",
-                      task?.repeat?.until ? add(task.repeat.until, -1) : "",
-                      false,
-                    )}
+              {task && panel === "history" && (
+                <div className="editor-panel history-view">
+                  <div className="task-facts">
+                    {task.created && <span>创建于 {task.created}</span>}
+                    {task.edited && <span>更新于 {task.edited}</span>}
+                    {task.finished && <span>完成于 {task.finished}</span>}
                   </div>
-                  {slotFields(task?.repeat)}
-                  <small>
-                    每天独立完成，留空结束日期将持续循环。截止日期只作提醒。
-                  </small>
-                </>
+                  {task.repeat && <History task={task} today={today} />}
+                  <h3>计时记录</h3>
+                  {!records.length && <small>还没有关联的计时记录</small>}
+                  {records.map((r) => (
+                    <article key={r.id}>
+                      <small>
+                        {day(r.start)} · {clock(r.start)} –{" "}
+                        {r.end ? clock(r.end) : "进行中"}
+                      </small>
+                      <strong>{r.title}</strong>
+                      {r.note && <p>{r.note}</p>}
+                    </article>
+                  ))}
+                </div>
               )}
-              {!task && !repeat && (
-                <>
-                  <label>
-                    安排日期（可选）
-                    <input
-                      name="date"
-                      type="date"
-                      value={scheduleDate}
-                      onChange={(e) => setScheduleDate(e.target.value)}
-                    />
-                  </label>
-                  {scheduleDate ? (
-                    <>
-                      <button
-                        className="text-btn clear-date"
-                        type="button"
-                        onClick={() => setScheduleDate("")}
-                      >
-                        先不安排日期
-                      </button>
-                      {slotFields()}
-                    </>
-                  ) : (
-                    <small>
-                      先放在日历的「待安排」里，想好后拖到某一天。截止日只作提醒。
-                    </small>
-                  )}
-                </>
-              )}
-              {repeat && (
-                <small>
-                  微任务按北京时间每天重置，当前记录日期为{" "}
-                  {task?.repeat ? progressDate : "循环开始日"}
-                  。主任务打卡独立保存。
-                </small>
-              )}
-              <Procedure value={doc} onChange={update} label="任务备注" />
-              {task?.repeat && <History task={task} today={today} />}
-              {task && <ExtractSop task={task} title={taskName} doc={doc} />}
-              {task && (
-                <button
-                  type="button"
-                  className="soft"
-                  onClick={() => open({ kind: "schedule", id: item, date })}
-                >
-                  <CalendarPlus />
-                  安排到日历
-                </button>
+              {task && panel === "sop" && (
+                <ExtractSop
+                  task={task}
+                  title={taskName}
+                  doc={doc}
+                  onExit={() => tab("content")}
+                />
               )}
             </>
           )}
@@ -934,11 +1050,25 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               此操作无法撤销。
             </p>
           )}
-          {error && <p className="error">{error}</p>}
+          {kind !== "task" && error && <p className="error">{error}</p>}
           {toast && <small role="status">{toast}</small>}
         </div>
-        <footer>
-          {removable && (
+        {kind === "task" && error && (
+          <div role="alert" className="editor-error">
+            {error}
+          </div>
+        )}
+        <footer hidden={panel === "sop"}>
+          {kind === "task" && task && (
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => tab("sop")}
+            >
+              提取为 SOP
+            </button>
+          )}
+          {removable && kind !== "task" && (
             <button
               className="icon error"
               type="button"

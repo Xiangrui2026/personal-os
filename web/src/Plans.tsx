@@ -344,7 +344,9 @@ export function Plans() {
                 >
                   <strong>{t.title}</strong>
                   <div className="meta">
-                    {t.note && <StepCount text={noteOn(t, today)} />}
+                    {t.note || t.checklist?.length ? (
+                      <StepCount text={noteOn(t, today)} />
+                    ) : null}
                     {!active && (
                       <span>
                         {row.goal?.title ?? "独立任务组"} / {row.group.title}

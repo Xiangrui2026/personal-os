@@ -1,6 +1,12 @@
 use super::*;
 
 #[derive(Serialize, Deserialize)]
+pub(super) struct Step {
+    title: String,
+    done: bool,
+}
+
+#[derive(Serialize, Deserialize)]
 pub(super) struct Progress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     body: Option<String>,
@@ -19,6 +25,22 @@ fn step(line: &str) -> Option<(bool, &str)> {
 }
 
 impl Task {
+    // Existing dated snapshots and SOPs use Markdown as their interchange format.
+    pub(super) fn document(&self) -> std::borrow::Cow<'_, str> {
+        if self.checklist.is_empty() {
+            return (&self.note).into();
+        }
+        let mut text = self.note.clone();
+        for item in &self.checklist {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(if item.done { "- [x] " } else { "- [ ] " });
+            text.push_str(&item.title);
+        }
+        text.into()
+    }
+
     pub(super) fn append_progress(&self, date: NaiveDate, out: &mut Vec<String>) {
         let snapshot = self.micro_days.get(&date);
         let body = self
@@ -28,10 +50,12 @@ impl Task {
             .find_map(|(_, p)| p.body.as_deref());
         let daily = self.repeat.is_some();
         let legacy = self.edited.or(self.created) == Some(date);
+        let current;
         let text = if daily && !self.micro_days.is_empty() {
             body.unwrap_or("")
         } else {
-            &self.note
+            current = self.document();
+            &current
         };
         if text.is_empty() {
             return;
@@ -115,5 +139,15 @@ mod tests {
         t.edited = Some("2026-12-23".parse().unwrap());
         assert!(report(&t, "2026-12-23").contains("[x] 旧版"));
         assert!(report(&t, "2026-12-24").contains("[ ] 旧版"));
+        t.repeat = None;
+        t.note = "**说明**".into();
+        t.checklist = vec![Step {
+            title: "检查".into(),
+            done: true,
+        }];
+        let text = report(&t, "2026-12-24");
+        assert!(
+            text.contains("**说明**") && text.contains("已勾选 1/1") && text.contains("[x] 检查")
+        );
     }
 }

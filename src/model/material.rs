@@ -285,10 +285,10 @@ impl Board {
             ));
             if p.kind == "day" {
                 t.append_progress(p.start, &mut out);
-            } else if !t.note.is_empty() {
+            } else if !t.note.is_empty() || !t.checklist.is_empty() {
                 out.push(format!(
                     "任务备注与微任务（勾选是当前状态，不等于当天完成）：{}",
-                    t.note
+                    t.document()
                 ));
             }
         }

@@ -49,7 +49,7 @@ fn recent(board: &Board, day: NaiveDate) -> Vec<Example> {
                     .get(&t.group)
                     .map(|name| name.chars().take(80).collect())
                     .unwrap_or_default(),
-                note: t.note.chars().take(500).collect(),
+                note: t.document().chars().take(500).collect(),
                 dates: days,
             });
         }

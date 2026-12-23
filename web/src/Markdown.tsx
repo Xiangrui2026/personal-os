@@ -51,6 +51,7 @@ type Props = {
   label: string;
   placeholder?: string;
   rows?: number;
+  checklist?: boolean;
   name?: string;
 };
 export function MarkdownEditor({
@@ -59,6 +60,7 @@ export function MarkdownEditor({
   label,
   placeholder,
   rows = 5,
+  checklist = true,
   name,
 }: Props) {
   const [mode, setMode] = useState<"write" | "both" | "read">("write"),
@@ -97,19 +99,21 @@ export function MarkdownEditor({
     >
       <div className="tools">
         {mode !== "read" &&
-          tools.map(([title, Icon, a, b, c]) => (
-            <button
-              type="button"
-              className="icon"
-              key={title}
-              title={title}
-              aria-label={title}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insert(a, b, c)}
-            >
-              {typeof Icon === "string" ? <b>{Icon}</b> : <Icon />}
-            </button>
-          ))}
+          tools
+            .filter(([, Icon]) => checklist || Icon !== SquareCheck)
+            .map(([title, Icon, a, b, c]) => (
+              <button
+                type="button"
+                className="icon"
+                key={title}
+                title={title}
+                aria-label={title}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insert(a, b, c)}
+              >
+                {typeof Icon === "string" ? <b>{Icon}</b> : <Icon />}
+              </button>
+            ))}
         <span className="spacer" />
         {(
           [
