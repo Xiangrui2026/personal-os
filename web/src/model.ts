@@ -24,7 +24,9 @@ export type Group = Dated & {
 };
 export const importanceText = { high: "高", normal: "中", low: "低" } as const;
 export type Importance = keyof typeof importanceText;
+export type MicroDays = Record<string, { body?: string; done: number[] }>;
 export type Task = Dated & {
+  microDays?: MicroDays;
   note?: string;
   id: string;
   title: string;

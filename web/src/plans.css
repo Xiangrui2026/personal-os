@@ -741,3 +741,26 @@
 .phone .plan-scopes {
   gap: 10px;
 }
+.micro-history,
+.extract-sop {
+  padding: 12px;
+  border: 1px solid #dfe7f3;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.micro-history summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.micro-history div {
+  padding: 4px 0;
+}
+.extract-sop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.extract-sop:not(:has(label)) {
+  padding: 0;
+  border: 0;
+}

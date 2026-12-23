@@ -228,6 +228,7 @@ impl Board {
                 && t.created.is_none_or(|d| d <= p.start)
                 && (!t.done || t.finished.is_some_and(|d| d >= p.start));
             let mut relevant = overdue
+                || t.micro_days.range(p.start..=p.end).next().is_some()
                 || related.contains(&t.id)
                 || dated(t.deadline)
                 || dated(t.finished)
@@ -282,7 +283,9 @@ impl Board {
                 "任务 · {} · 组 {group} · {deadline} · {state}{pending}{importance}",
                 t.title
             ));
-            if !t.note.is_empty() {
+            if p.kind == "day" {
+                t.append_progress(p.start, &mut out);
+            } else if !t.note.is_empty() {
                 out.push(format!(
                     "任务备注与微任务（勾选是当前状态，不等于当天完成）：{}",
                     t.note

@@ -1,7 +1,16 @@
-import { Procedure, fresh } from "./Procedure";
+import {
+  Procedure,
+  fresh,
+  noteOn,
+  recordDay,
+  History,
+  TaskNote,
+  ExtractSop,
+  steps,
+} from "./Procedure";
 import { LogFields, activity } from "./LogFields";
 import { useState, useEffect, useRef, type FormEvent } from "react";
-import { MarkdownEditor, RichView } from "./Markdown";
+import { MarkdownEditor } from "./Markdown";
 import { X, Square, CalendarPlus, Play, Trash2, Pencil } from "lucide-react";
 import { useOS } from "./ui";
 import {
@@ -76,8 +85,16 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
   const [switching, switchTo] = useState<ReturnType<typeof activity> | null>(
     null,
   );
+  const [progressDate] = useState(
+    m.date ??
+      (page === "plans"
+        ? task?.repeat && task.repeat.since > today
+          ? task.repeat.since
+          : today
+        : date),
+  );
   const [doc, update] = useState(
-    task?.note ??
+    (task ? noteOn(task, progressDate) : undefined) ??
       group?.note ??
       sop?.body ??
       (template
@@ -136,6 +153,13 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
     if (data.has("name") && !name) return fail("请填写名称");
     if (kind === "sop" && !doc.trim()) return fail("请填写 SOP 内容");
     if (kind === "idea" && !plain(doc).trim()) return fail("先写下一点想法吧");
+    if (
+      kind === "task" &&
+      repeat &&
+      (task?.repeat ? progressDate : val("since")) > today &&
+      steps(doc).some((s) => s.done)
+    )
+      return fail("不能提前勾选未来的微任务");
     if (kind === "task" && !selectedGroup && !val("newGroup"))
       return fail("请先填写任务组");
     if (
@@ -212,7 +236,15 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               id: key,
               title: name,
               group: gr,
-              note: doc,
+              ...(repeat
+                ? recordDay(
+                    task,
+                    doc,
+                    task?.repeat ? progressDate : val("since"),
+                    today,
+                    val("since"),
+                  )
+                : { note: doc }),
               deadline: val("deadline") || null,
               importance: (val("importance") || undefined) as
                 Importance | undefined,
@@ -628,7 +660,16 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   )}
                 </>
               )}
+              {repeat && (
+                <small>
+                  微任务按北京时间每天重置，当前记录日期为{" "}
+                  {task?.repeat ? progressDate : "循环开始日"}
+                  。主任务打卡独立保存。
+                </small>
+              )}
               <Procedure value={doc} onChange={update} label="任务备注" />
+              {task?.repeat && <History task={task} today={today} />}
+              {task && <ExtractSop task={task} title={taskName} doc={doc} />}
               {task && (
                 <button
                   type="button"
@@ -714,7 +755,16 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           )}
           {kind === "row" && target && (
             <>
-              {task?.note && <RichView value={task.note} />}
+              {task && (
+                <>
+                  <TaskNote task={task} date={date} />
+                  <ExtractSop
+                    task={task}
+                    title={task.title}
+                    doc={noteOn(task, date)}
+                  />
+                </>
+              )}
               <p>
                 {target.caption}
                 {target.deadline ? " · " + short(target.deadline) + "截止" : ""}

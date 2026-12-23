@@ -1,4 +1,4 @@
-import { SopLibrary, steps } from "./Procedure";
+import { SopLibrary, steps, noteOn } from "./Procedure";
 import { paginate } from "./Pager";
 import { DesktopAction } from "./DesktopTools";
 import { useCalendarQueue } from "./CalendarQueue";
@@ -344,7 +344,7 @@ export function Plans() {
                 >
                   <strong>{t.title}</strong>
                   <div className="meta">
-                    {t.note && <StepCount text={t.note} />}
+                    {t.note && <StepCount text={noteOn(t, today)} />}
                     {!active && (
                       <span>
                         {row.goal?.title ?? "独立任务组"} / {row.group.title}

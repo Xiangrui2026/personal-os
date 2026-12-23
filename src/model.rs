@@ -1,6 +1,7 @@
 pub(crate) mod candidates;
 pub(crate) mod cleanup;
 mod material;
+mod micro;
 pub mod schedule;
 pub(crate) mod sop;
 use chrono::{Datelike, Days, NaiveDate, NaiveTime, Utc};
@@ -73,6 +74,12 @@ pub enum Importance {
 
 #[derive(Serialize, Deserialize)]
 pub struct Task {
+    #[serde(
+        default,
+        rename = "microDays",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    micro_days: std::collections::BTreeMap<NaiveDate, micro::Progress>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     note: String,
     id: String,

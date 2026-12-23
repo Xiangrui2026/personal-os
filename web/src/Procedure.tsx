@@ -1,3 +1,4 @@
+import { add, id, type Task, type MicroDays } from "./model";
 import { useState } from "react";
 import { Plus, X, Pencil } from "lucide-react";
 import { MarkdownEditor, RichView } from "./Markdown";
@@ -180,5 +181,213 @@ export function SopLibrary({
       )}
       {list.controls}
     </>
+  );
+}
+function checked(text: string) {
+  return steps(text).flatMap((step, i) => (step.done ? [i] : []));
+}
+function base(days: MicroDays, date: string) {
+  const key = Object.keys(days)
+    .filter((d) => d <= date && days[d].body !== undefined)
+    .sort()
+    .pop();
+  return key ? days[key].body! : "";
+}
+export function noteOn(task: Task, date: string) {
+  const text = task.note ?? "";
+  if (!task.repeat) return text;
+  const days = task.microDays;
+  if (!days || !Object.keys(days).length)
+    return (task.edited ?? task.created) === date ? text : fresh(text);
+  const body = base(days, date);
+  const marked = new Set(days[date]?.done);
+  if (!marked.size) return body;
+  const lines = body.split("\n");
+  steps(body).forEach(({ index, prefix, title }, i) => {
+    if (marked.has(i)) lines[index] = prefix + "[x] " + title;
+  });
+  return lines.join("\n");
+}
+
+export function recordDay(
+  task: Task | undefined,
+  doc: string,
+  date: string,
+  today: string,
+  since: string,
+) {
+  const days: MicroDays = { ...task?.microDays };
+  const body = fresh(doc);
+  if (!Object.keys(days).length && task?.repeat && task.note) {
+    const first = task.repeat.since;
+    const legacy = task.edited ?? task.created;
+    days[first] = { body: fresh(task.note), done: [] };
+    if (legacy && legacy >= first)
+      days[legacy] = { ...days[legacy], done: checked(task.note) };
+  }
+  if (!Object.keys(days).length && !steps(body).length) return { note: body };
+  if (!Object.keys(days).length && since < date && !task?.repeat)
+    days[since] = { body, done: [] };
+  const old = base(days, date);
+  if (task?.repeat && date < today && old !== body) {
+    // A correction to a historical day must not change later checklists.
+    const next = add(date, 1);
+    days[next] = { done: days[next]?.done ?? [], body: base(days, next) };
+  }
+  days[date] = { ...days[date], done: checked(doc) };
+  if (body !== old || days[date].body !== undefined) days[date].body = body;
+  return { note: base(days, "9999-12-31"), microDays: days };
+}
+
+export function History({ task, today }: { task: Task; today: string }) {
+  const [selected, select] = useState(today);
+  if (task.repeat && task.repeat.since > today) return null;
+  const items = steps(noteOn(task, selected)).filter((s) => s.title.trim());
+  return (
+    <details className="micro-history">
+      <summary>查看每日微任务记录</summary>
+      <input
+        aria-label="微任务记录日期"
+        type="date"
+        min={task.repeat?.since}
+        max={today}
+        value={selected}
+        onChange={(e) => e.target.value && select(e.target.value)}
+      />
+      {items.length ? (
+        <>
+          <p>
+            已勾选 {items.filter((s) => s.done).length} / {items.length}
+          </p>
+          {items.map((s) => (
+            <div key={s.index}>
+              {s.done ? "☑" : "☐"} {s.title}
+            </div>
+          ))}
+        </>
+      ) : (
+        <p>当日没有微任务</p>
+      )}
+    </details>
+  );
+}
+
+export function ExtractSop({
+  task,
+  title,
+  doc,
+}: {
+  task: Task;
+  title: string;
+  doc: string;
+}) {
+  const { save, busy } = useOS();
+  const [show, toggle] = useState(false);
+  const [name, rename] = useState("");
+  const [body, edit] = useState("");
+  const [error, fail] = useState("");
+  return (
+    <div className="extract-sop">
+      <button
+        className="btn"
+        type="button"
+        onClick={() => {
+          toggle(!show);
+          rename(title);
+          edit(fresh(doc));
+          fail("");
+        }}
+      >
+        {show ? "取消提取" : "提取为 SOP"}
+      </button>
+      {show && (
+        <>
+          <label>
+            SOP 名称
+            <input
+              maxLength={160}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
+          </label>
+          <MarkdownEditor
+            label="提取的 SOP 内容"
+            value={body}
+            onChange={edit}
+            rows={4}
+            placeholder="补充可复用的步骤…"
+          />
+          <small>只复制名称和备注，微任务会重置为未勾选。原任务不变。</small>
+          {error && <p className="error">{error}</p>}
+          <button
+            type="button"
+            disabled={busy}
+            className="primary"
+            onClick={async () => {
+              if (!name.trim() || !body.trim())
+                return fail("请填写 SOP 名称和流程内容");
+              const ok = await save((b) => {
+                const list = (b.sops ??= []);
+                if (list.some((s) => s.title.trim() === name.trim())) {
+                  fail("已有同名 SOP，请换一个名称");
+                  return false;
+                }
+                list.unshift({
+                  id: id(),
+                  title: name.trim(),
+                  body: fresh(body),
+                  sources: [task.id],
+                });
+              }, "已保存到 SOP 库");
+              if (ok) toggle(false);
+            }}
+          >
+            保存到 SOP 库
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+export function TaskNote({ task, date }: { task: Task; date: string }) {
+  const { save, today, busy } = useOS();
+  const text = noteOn(task, date);
+  const items = steps(text);
+  if (!items.length) return text ? <RichView value={text} /> : null;
+  const lines = text.split("\n");
+  const indices = new Set(items.map((s) => s.index));
+  const rest = lines.filter((_, i) => !indices.has(i)).join("\n");
+  return (
+    <section className="daily-steps">
+      {rest.trim() && <RichView value={rest} />}
+      <small>{task.repeat ? date + " · " : ""}微任务 · 勾选后自动保存</small>
+      {items.map(
+        ({ index, prefix, title, done }) =>
+          title.trim() && (
+            <label key={index} className="tick-option">
+              <input
+                type="checkbox"
+                checked={done}
+                disabled={busy || date > today}
+                onChange={() => {
+                  lines[index] = prefix + (done ? "[ ] " : "[x] ") + title;
+                  const value = lines.join("\n");
+                  save((b) => {
+                    const t = b.tasks.find((t) => t.id === task.id)!;
+                    Object.assign(
+                      t,
+                      t.repeat
+                        ? recordDay(t, value, date, today, t.repeat.since)
+                        : { note: value },
+                      { edited: today },
+                    );
+                  });
+                }}
+              />
+              {title}
+            </label>
+          ),
+      )}
+    </section>
   );
 }

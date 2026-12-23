@@ -1399,3 +1399,71 @@ test("SOP templates keep rich notes, draft choices and separate micro tasks", as
   await button(p, "确认删除").click();
   await expect(p.locator(".sop-entry")).toHaveCount(0);
 });
+test("daily micro tasks reset without losing history or changing SOP copies", async ({
+  page: p,
+  request,
+}) => {
+  const yesterday = add(day(), -1);
+  const { account, version } = await (await request.get("/api/board")).json();
+  const board = {
+    ...empty,
+    groups: [{ id: "g", title: "复习", goal: null }],
+    tasks: [
+      {
+        id: "r",
+        title: "练习微积分",
+        group: "g",
+        done: false,
+        edited: yesterday,
+        repeat: { since: yesterday, time: "", check: true },
+        note: "**每日**\n- [x] 求导\n- [ ] 订正",
+      },
+    ],
+  };
+  expect(
+    (
+      await request.put("/api/board", {
+        headers: { Origin: "http://127.0.0.1:8065", "X-Personal-OS": account },
+        data: { version, board },
+      })
+    ).ok(),
+  ).toBe(true);
+  await p.goto("/#plans");
+  await button(p, "全部任务").click();
+  const row = p.locator(".task-page .linebody");
+  await expect(row).toContainText("微任务 0/2");
+  await row.click();
+  await expect(p.getByLabel("勾选微任务 求导")).not.toBeChecked();
+  await p.getByLabel("微任务 2", { exact: true }).fill("重做");
+  await p.getByLabel("勾选微任务 重做").check();
+  await save(p);
+  await expect(row).toContainText("微任务 1/2");
+  await row.click();
+  await p.locator(".micro-history summary").click();
+  await p.getByLabel("微任务记录日期").fill(yesterday);
+  await expect(p.locator(".micro-history")).toContainText("☑ 求导");
+  await expect(p.locator(".micro-history")).toContainText("☐ 订正");
+  await button(p, "提取为 SOP").click();
+  await expect(p.getByLabel("提取的 SOP 内容", { exact: true })).toHaveValue(
+    "**每日**\n- [ ] 求导\n- [ ] 重做",
+  );
+  await button(p, "保存到 SOP 库").click();
+  await expect(button(p, "提取为 SOP")).toBeVisible();
+  await button(p, "关闭").click();
+  const current = await (await request.get("/api/board")).json();
+  expect(current.board.sops[0].title).toBe("练习微积分");
+  expect(current.board.tasks[0].microDays[day()].done).toEqual([1]);
+  const material = async (d: string) =>
+    (await (await request.get("/api/daily?date=" + d)).json()).material;
+  expect(await material(yesterday)).toContain("- [x] 求导\n- [ ] 订正");
+  expect(await material(day())).toContain("- [ ] 求导\n- [x] 重做");
+  expect(await material(add(day(), 1))).toContain("已勾选 0/2");
+  await p.goto("/#daily");
+  await p
+    .locator(".quadrants")
+    .getByText("练习微积分", { exact: true })
+    .click();
+  await p.getByRole("dialog").getByLabel("求导", { exact: true }).check();
+  await expect.poll(() => material(day())).toContain("已勾选 2/2");
+  expect(await material(yesterday)).toContain("已勾选 1/2");
+});
