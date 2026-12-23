@@ -1,4 +1,5 @@
 pub(crate) mod candidates;
+pub(crate) mod cleanup;
 mod material;
 pub mod schedule;
 pub(crate) mod sop;
@@ -46,6 +47,12 @@ pub struct Goal {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Group {
+    #[serde(
+        default,
+        rename = "keepCompleted",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    keep_completed: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     note: String,
     id: String,
@@ -395,6 +402,7 @@ mod tests {
     fn constraints() {
         let mut w = Board::default();
         w.groups.push(Group {
+            keep_completed: false,
             note: String::new(),
             id: "a".into(),
             created: None,

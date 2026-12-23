@@ -263,6 +263,7 @@ export function Plans() {
                   <small className="group-origin">
                     {goal ? <Flag /> : <Folder />}
                     {goal?.title ?? "独立任务组"}
+                    {group.keepCompleted && " · 不清理"}
                   </small>
                   <button
                     className="icon"

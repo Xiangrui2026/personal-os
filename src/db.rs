@@ -21,6 +21,7 @@ impl Db {
  CREATE INDEX IF NOT EXISTS tokens_by_owner ON tokens(owner,expires);
  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL, sealed BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS boards (owner TEXT PRIMARY KEY, version INTEGER NOT NULL, board TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS maintenance (job TEXT PRIMARY KEY, day TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS mobile_grants (id TEXT PRIMARY KEY, owner TEXT NOT NULL, session_key TEXT UNIQUE NOT NULL, issued INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS mobile_owner ON mobile_grants(owner);
  CREATE TRIGGER IF NOT EXISTS forget_mobile AFTER DELETE ON sessions BEGIN DELETE FROM mobile_grants WHERE session_key=old.id; END;

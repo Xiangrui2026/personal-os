@@ -188,6 +188,7 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
               title: name,
               note: doc,
               goal: val("goal") || null,
+              keepCompleted: data.has("keepCompleted"),
               ...(group ? { edited: today } : { created: today }),
             };
             if (group)
@@ -435,6 +436,18 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
                   ))}
                 </select>
               </label>
+              <label className="tick-option">
+                <input
+                  type="checkbox"
+                  name="keepCompleted"
+                  defaultChecked={group?.keepCompleted}
+                />
+                不清理已完成任务
+              </label>
+              <small>
+                默认每天清理完成超过 30
+                天的任务。勾选后永久保留本组已完成任务，直到取消勾选。循环任务和计时记录始终保留。
+              </small>
               <strong>任务组备注</strong>
               <MarkdownEditor
                 label="任务组备注"

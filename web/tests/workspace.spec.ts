@@ -194,6 +194,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   ).toBeVisible();
   await button(p, "新建任务组").click();
   await p.getByLabel("任务组名称").fill("实验材料");
+  await p.getByLabel("不清理已完成任务").check();
   await save(p);
   await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("整理样本");
@@ -201,9 +202,11 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await p.getByLabel("安排日期").fill(day());
   await save(p);
   await button(p, "编辑任务组 实验材料").click();
+  await expect(p.getByLabel("不清理已完成任务")).toBeChecked();
   await p.getByLabel("所属目标").selectOption("");
   await save(p);
   await button(p, "独立任务组").click();
+  await expect(p.locator(".group-origin")).toContainText("不清理");
   await expect(p.getByText("0 / 1")).toBeVisible();
   await button(p, "日历").click();
   await p.locator(".daylist").getByText("整理样本").click();

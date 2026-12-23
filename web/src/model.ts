@@ -16,6 +16,7 @@ export type Sop = {
   sources?: string[];
 };
 export type Group = Dated & {
+  keepCompleted?: boolean;
   note?: string;
   id: string;
   title: string;

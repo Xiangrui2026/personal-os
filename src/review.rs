@@ -313,6 +313,9 @@ pub async fn schedule(s: App) {
         if let Err(e) = scheduled_reviews(&s, day).await {
             eprintln!("automatic reviews deferred: {e}");
         }
+        if let Err(e) = crate::model::cleanup::daily(&s.db, day) {
+            eprintln!("task cleanup deferred: {e}");
+        }
         tokio::time::sleep(next_check(day, Utc::now().timestamp_millis())).await;
     }
 }
