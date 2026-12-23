@@ -32,6 +32,8 @@ import {
   duration,
   elapsed,
   habitRows,
+  weekStart,
+  inRange,
   linkedItems,
   importanceText,
   midnight,
@@ -106,6 +108,62 @@ export function TaskLine({ r, dense = false }: { r: Row; dense?: boolean }) {
     </div>
   );
 }
+function Heatmap({ row }: { row: Row }) {
+  const { board, date, today, setDate } = useOS();
+  const rule = row.isTask
+    ? board.tasks.find((t) => t.id === row.id)?.repeat
+    : board.habits.find((h) => h.id === row.id);
+  const states = new Map(
+    board.ticks
+      .filter((t) => t.habit === row.id)
+      .map((t) => [t.date, t.status]),
+  );
+  const plans = new Set(
+    board.plans.filter((p) => p.task === row.id).map((p) => p.date),
+  );
+  const start = add(weekStart(date), -77);
+  let done = 0,
+    due = 0;
+  const cells = Array.from({ length: 84 }, (_, i) => {
+    const d = add(start, i);
+    const state =
+      d > today
+        ? "未来"
+        : states.get(d) === "done"
+          ? "已完成"
+          : states.get(d) === "skip"
+            ? "已移出"
+            : (rule && inRange(rule, d)) || plans.has(d)
+              ? "未打卡"
+              : "未安排";
+    if (state === "已完成") done++;
+    if (state === "已完成" || state === "未打卡") due++;
+    return (
+      <button
+        key={d}
+        title={d + " · " + state}
+        aria-label={row.title + " " + d + " " + state}
+        aria-current={d === date ? "date" : undefined}
+        data-state={state}
+        disabled={state === "未来" || state === "未安排"}
+        onClick={() => setDate(d)}
+      />
+    );
+  });
+  return (
+    <div className="habit-history">
+      <div>
+        <small>
+          {short(start)} — {short(add(start, 83))}
+        </small>
+        <b>
+          {done} / {due} 天
+        </b>
+      </div>
+      <div className="heat-grid">{cells}</div>
+    </div>
+  );
+}
 function HabitList({ compact = false }: { compact?: boolean }) {
   const { board, date, open, today, save } = useOS();
   const list = habitRows(board, date, !compact);
@@ -113,7 +171,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
     (t) => t.date === date && t.status === "skip",
   );
   return (
-    <div className="habitlist">
+    <div className={compact ? "habitlist" : "habitlist histories"}>
       {list.map((r) => {
         const drop = skipped.some((t) => t.habit === r.id);
         return (
@@ -148,6 +206,7 @@ function HabitList({ compact = false }: { compact?: boolean }) {
                 </small>
               )}
             </button>
+            {!compact && <Heatmap row={r} />}
             {r.time && <time>{r.time}</time>}
             {drop ? (
               <button
@@ -214,6 +273,11 @@ export function Habits() {
         <h2>
           {short(date)} · 周{weekday(date)}
         </h2>
+        <p className="heat-key">
+          近 12 周 · 每列从周一到周日，点击日期查看当天记录 <span>已完成</span>
+          <span>未打卡</span>
+          <span>已移出</span>
+        </p>
         <HabitList />
         {past.length > 0 && (
           <>

@@ -326,7 +326,13 @@ test("a first task under an empty goal stays in that goal", async ({
   await expect(p.locator(".plans")).not.toContainText("0/0");
   await button(p, "新目标").click();
   await button(p, "新建任务").click();
-  await expect(p.getByLabel("所属任务组")).toHaveValue("");
+  await expect(p.getByLabel("所属任务组")).toContainText(
+    "在「新目标」下新建任务组",
+  );
+  await p.getByLabel("所属任务组").click();
+  await p.getByLabel("搜索目标或任务组").fill("之前");
+  await expect(p.locator(".group-options")).toContainText("之前的独立组");
+  await p.getByLabel("搜索目标或任务组").press("Escape");
   await p.getByLabel("任务组名称").fill("新章节");
   await p.getByLabel("任务名称").fill("梳理背景");
   await save(p);
@@ -350,6 +356,11 @@ test("daily skip, restore and timer across clients", async ({
   await p.getByLabel("打卡名称").fill("每日阅读");
   await save(p);
   await p.getByLabel("打卡 每日阅读").click();
+  await expect(p.locator(".heat-grid button")).toHaveCount(84);
+  await expect(p.locator(".heat-grid [aria-current]")).toHaveAttribute(
+    "data-state",
+    "已完成",
+  );
   await expect(p.getByText("当日已打卡")).toBeVisible();
   await button(p, "移出当天 每日阅读").click();
   await expect(p.getByText("当日已移出，未打卡")).toBeVisible();

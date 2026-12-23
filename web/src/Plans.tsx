@@ -130,11 +130,27 @@ export function Plans() {
   );
   const filter = goals.find((g) => g.id === selected);
   const independent = groups.filter((row) => !row.goal);
-  const visible = filter
+  const [query, search] = useState("");
+  const key = query.trim().toLowerCase();
+  const scope = filter
     ? groups.filter((row) => row.goal === filter)
     : selected === null
       ? independent
       : groups;
+  const visible = scope.filter(
+    (r) =>
+      !key ||
+      [r.goal?.title, r.group.title, ...r.items.map((t) => t.title)].some(
+        (name) => name?.toLowerCase().includes(key),
+      ),
+  );
+  const matches = key
+    ? goals.filter(
+        (g) =>
+          g.title.toLowerCase().includes(key) ||
+          visible.some((r) => r.goal === g),
+      )
+    : goals;
   const createGroup = () => open({ kind: "group", parent: filter?.id });
   const options = [
     {
@@ -184,7 +200,20 @@ export function Plans() {
           新建任务
         </button>
       </Section>
-      <GoalOverview goals={goals} selected={filter?.id} select={select} />
+      {(groups.length > 5 || goals.length > 4 || query) && (
+        <input
+          className="plan-search"
+          type="search"
+          placeholder="搜索目标、任务组或任务"
+          aria-label="搜索目标、任务组或任务"
+          value={query}
+          onChange={(e) => {
+            search(e.target.value);
+            select(undefined);
+          }}
+        />
+      )}
+      <GoalOverview goals={matches} selected={filter?.id} select={select} />
       <div className="plan-toolbar">
         <div className="plan-scopes" role="group" aria-label="任务组范围">
           {options.map(({ name, count, current, icon: Icon, value }) => (
@@ -232,7 +261,8 @@ export function Plans() {
             <GroupCard key={row.group.id} row={row} />
           ))}
         </div>
-        {!visible.length && (
+        {!visible.length && key && <p>没有匹配的任务组</p>}
+        {!visible.length && !key && (
           <Empty
             title={selected === null ? "还没有独立任务组" : "还没有任务组"}
             icon={<Layers />}

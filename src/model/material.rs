@@ -61,6 +61,12 @@ impl Board {
                 ));
             }
         }
+        let marked: HashSet<_> = self
+            .ticks
+            .iter()
+            .filter(|v| v.date == p.start)
+            .map(|v| &v.habit)
+            .collect();
         let mut planned = HashSet::new();
         for a in &self.plans {
             planned.insert(&a.task);
@@ -77,9 +83,14 @@ impl Board {
         for h in &self.habits {
             if let Some(dates) = series(h.since, h.until, p) {
                 out.push(format!(
-                    "{dates} 每日打卡计划 {} · {}",
+                    "{dates} 每日打卡计划 {} · {}{}",
                     window(&h.time, ""),
-                    h.title
+                    h.title,
+                    if p.kind == "day" && !marked.contains(&h.id) {
+                        " · 尚无打卡记录"
+                    } else {
+                        ""
+                    }
                 ));
             }
         }
@@ -106,14 +117,21 @@ impl Board {
                 ));
             }
         }
+        let mut coverage = Vec::new();
         let mut total = 0;
         let mut by_item: BTreeMap<(&str, &str), f64> = BTreeMap::new();
         let mut by_tag: BTreeMap<&str, i64> = BTreeMap::new();
         for l in &self.logs {
             let start = l.start.max(begin);
-            let end = l.end.unwrap_or(now).min(limit);
+            let end = l
+                .end
+                .unwrap_or_else(|| l.auto_until.unwrap_or(now).min(now))
+                .min(limit);
             if end < start || l.start >= limit || (end == begin && l.start < begin) {
                 continue;
+            }
+            if p.kind == "day" && start < now {
+                coverage.push((start, end.min(now)));
             }
             let ms = end - start;
             let tag = if l.tag.is_empty() {
@@ -142,11 +160,12 @@ impl Board {
             } else {
                 "手动"
             };
-            let active = if l.end.is_none() && now < limit {
-                " · 进行中"
-            } else {
-                ""
-            };
+            let active =
+                if l.end.is_none() && now < limit && l.auto_until.is_none_or(|stop| now < stop) {
+                    " · 进行中"
+                } else {
+                    ""
+                };
             out.push(format!(
                 "{} 至 {} · {source}记录 · {}{association} · 分类 {tag}{active} · {:.2} 分钟\n随笔：{}",
                 local_time(start),
@@ -178,11 +197,38 @@ impl Board {
                 ));
             }
         }
+        if p.kind == "day" && !coverage.is_empty() {
+            coverage.sort_unstable();
+            let mut cursor = begin;
+            let until = limit.min(now);
+            let mut gaps = Vec::new();
+            for (a, b) in coverage.into_iter().chain([(until, until)]) {
+                if a > cursor {
+                    gaps.push(format!("{} 至 {}", local_time(cursor), local_time(a)));
+                }
+                cursor = cursor.max(b);
+            }
+            out.push(format!(
+                "全天时间轴（截至 {}）未计时区间，仅表示缺少记录：{}",
+                local_time(until),
+                if gaps.is_empty() {
+                    "无".into()
+                } else {
+                    gaps.join("、")
+                }
+            ));
+        }
         let dated = |d: Option<NaiveDate>| d.is_some_and(|d| p.contains(d));
         let group_names: HashMap<_, _> = self.groups.iter().map(|g| (&g.id, &g.title)).collect();
         let goal_names: HashMap<_, _> = self.goals.iter().map(|g| (&g.id, &g.title)).collect();
         for t in &self.tasks {
-            let mut relevant = related.contains(&t.id)
+            let overdue = p.kind == "day"
+                && t.repeat.is_none()
+                && t.deadline.is_some_and(|d| d < p.start)
+                && t.created.is_none_or(|d| d <= p.start)
+                && (!t.done || t.finished.is_some_and(|d| d >= p.start));
+            let mut relevant = overdue
+                || related.contains(&t.id)
                 || dated(t.deadline)
                 || dated(t.finished)
                 || dated(t.created)
@@ -203,11 +249,19 @@ impl Board {
             }
             groups.insert(&t.group);
             let state = if t.repeat.is_some() {
-                "按日独立完成".to_owned()
+                if p.kind == "day" && !marked.contains(&t.id) {
+                    "当日尚无完成记录".to_owned()
+                } else {
+                    "按日独立完成".to_owned()
+                }
             } else if let Some(d) = t.finished.filter(|d| *d <= p.end) {
                 format!("{d} 完成")
             } else {
-                "截至本期未完成".to_owned()
+                if overdue {
+                    "逾期未完成".to_owned()
+                } else {
+                    "截至本期未完成".to_owned()
+                }
             };
             let group = group_names.get(&t.group).map_or("无", |n| n.as_str());
             let deadline = t
@@ -338,9 +392,14 @@ mod tests {
             "25.0%",
             "75.0%",
             "60.00 分钟",
+            "全天时间轴（截至 2025-05-20 01:00:00）未计时区间，仅表示缺少记录：无",
         ] {
             assert!(text.contains(x), "missing {x} in {text}");
         }
         assert!(!text.contains("exclude"));
+        let mut closed = b;
+        closed.logs[1].end = Some(start + 3600000);
+        let text = closed.material_at(&p, start + 90000000);
+        assert!(text.contains("2025-05-20 01:00:00 至 2025-05-21 00:00:00"));
     }
 }

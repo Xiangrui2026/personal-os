@@ -327,7 +327,8 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
         </label>
       </div>
       <small>
-        填写起止时间即为固定时段。到点会结束当前活动并自动计时，到时停止，也可以手动提前结束。
+        填写起止时间即为固定时段。到点自动计时，到时停止。已有计时则追加任务，保留原结束方式。配置
+        AI 后会用记录标题和计划生成补充随笔。
       </small>
     </>
   );
@@ -403,25 +404,11 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
           {kind === "task" && (
             <>
               {nameField("任务名称", task?.title, "写下具体的下一步")}
-              <label>
-                所属任务组
-                <select
-                  name="group"
-                  value={selectedGroup}
-                  onChange={(e) => chooseGroup(e.target.value)}
-                >
-                  {b.groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title}
-                    </option>
-                  ))}
-                  <option value="">
-                    {parentGoal
-                      ? `＋ 在「${parentGoal.title}」下新建任务组`
-                      : "＋ 新建独立任务组"}
-                  </option>
-                </select>
-              </label>
+              <GroupPicker
+                value={selectedGroup}
+                choose={chooseGroup}
+                parent={parentGoal?.title}
+              />
               {!selectedGroup && (
                 <label>
                   任务组名称
@@ -806,5 +793,120 @@ export function Forms({ modal: m, toast }: { modal: Dialog; toast: string }) {
         </footer>
       </form>
     </dialog>
+  );
+}
+
+function GroupPicker({
+  value,
+  choose,
+  parent,
+}: {
+  value: string;
+  choose: (id: string) => void;
+  parent?: string;
+}) {
+  const { board } = useOS();
+  const [query, search] = useState<string | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const goals = new Map(board.goals.map((g) => [g.id, g.title]));
+  const options = board.groups.map((g) => ({
+    ...g,
+    path: goals.get(g.goal ?? "") ?? "独立任务组",
+  }));
+  const current = options.find((g) => g.id === value);
+  const create = parent
+    ? "＋ 在「" + parent + "」下新建任务组"
+    : "＋ 新建独立任务组";
+  const matches = options
+    .filter((g) =>
+      (g.path + " " + g.title)
+        .toLowerCase()
+        .includes(query?.trim().toLowerCase() ?? ""),
+    )
+    .sort((a, b) => a.path.localeCompare(b.path, "zh"));
+  function close() {
+    search(null);
+    trigger.current?.focus();
+  }
+  function pick(id: string) {
+    choose(id);
+    close();
+  }
+  return (
+    <div
+      className="group-picker"
+      onKeyDown={(e) => {
+        if (query !== null && e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) search(null);
+      }}
+    >
+      <label htmlFor="group-trigger">所属任务组</label>
+      <button
+        ref={trigger}
+        id="group-trigger"
+        type="button"
+        value={value}
+        aria-expanded={query !== null}
+        onClick={() => search(query === null ? "" : null)}
+      >
+        <span>
+          {current ? (
+            <>
+              <small>{current.path} / </small>
+              {current.title}
+            </>
+          ) : (
+            create
+          )}
+        </span>
+        ⌄
+      </button>
+      {query !== null && (
+        <div className="group-options">
+          <input
+            autoFocus
+            type="search"
+            aria-label="搜索目标或任务组"
+            placeholder="搜索目标或任务组"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (!e.nativeEvent.isComposing && matches.length)
+                  pick(matches[0].id);
+              }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.currentTarget.parentElement?.querySelector("button")?.focus();
+              }
+            }}
+          />
+          <div>
+            {matches.map((g) => (
+              <button
+                type="button"
+                key={g.id}
+                aria-pressed={g.id === value}
+                onClick={() => pick(g.id)}
+              >
+                <small>{g.path}</small>
+                {g.title}
+              </button>
+            ))}
+            {!matches.length && <small>未找到匹配的任务组</small>}
+          </div>
+          <button type="button" onClick={() => pick("")}>
+            {create}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
