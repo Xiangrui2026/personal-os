@@ -1,5 +1,5 @@
-import { useId, useState, type CSSProperties } from "react";
-import { Check, ChevronDown, Flag, Layers } from "lucide-react";
+import { useId } from "react";
+import { Flag, Layers } from "lucide-react";
 import { doneOn, type Board, type Goal, type Group, type Task } from "./model";
 
 type GoalSummary = Goal & {
@@ -96,13 +96,11 @@ function Landscape({ tone }: { tone: number }) {
   );
 }
 
-function GoalCard({
+export function GoalCard({
   goal,
-  selected,
   select,
 }: {
   goal: GoalSummary;
-  selected: boolean;
   select: () => void;
 }) {
   const info = useId();
@@ -115,19 +113,11 @@ function GoalCard({
       onClick={select}
       aria-label={title}
       title={title}
-      aria-pressed={selected}
       aria-describedby={info}
-      aria-controls="plan-groups"
     >
       <Landscape tone={tone} />
       <span className="goal-title">
-        {selected ? (
-          <span className="goal-check">
-            <Check aria-hidden="true" />
-          </span>
-        ) : (
-          <Flag aria-hidden="true" />
-        )}
+        <Flag aria-hidden="true" />
         <strong>{title}</strong>
       </span>
       <span className="goal-metrics" id={info}>
@@ -147,61 +137,10 @@ function GoalCard({
           </span>
         ) : (
           <span className="goal-empty">
-            {groups ? "暂无任务" : selected ? "收起详情" : "查看目标 →"}
+            {groups ? "暂无任务" : "查看目标 →"}
           </span>
         )}
       </span>
     </button>
-  );
-}
-
-export function GoalOverview({
-  goals,
-  selected,
-  select,
-}: {
-  goals: GoalSummary[];
-  selected?: string;
-  select: (id?: string) => void;
-}) {
-  // Reopen the list when a newly created goal would otherwise be hidden.
-  const latest = goals[goals.length - 1]?.id;
-  const [foldedAt, foldAt] = useState<string | undefined>(latest);
-  const expanded = latest !== foldedAt;
-  if (!goals.length) return null;
-  const limit = 4;
-  const visible = expanded ? goals : goals.slice(0, limit);
-  const current = goals.find((goal) => goal.id === selected);
-  if (current && !visible.includes(current)) visible[limit - 1] = current;
-  return (
-    <section className="goal-overview" aria-label="目标概览">
-      <div
-        className="goal-list"
-        id="plan-goals"
-        style={
-          { "--columns": Math.min(visible.length, limit) } as CSSProperties
-        }
-      >
-        {visible.map((goal) => (
-          <GoalCard
-            key={goal.id}
-            goal={goal}
-            selected={goal.id === selected}
-            select={() => select(selected === goal.id ? undefined : goal.id)}
-          />
-        ))}
-      </div>
-      {goals.length > limit && (
-        <button
-          className="goal-expand"
-          aria-expanded={expanded}
-          aria-controls="plan-goals"
-          onClick={() => foldAt(expanded ? latest : undefined)}
-        >
-          {expanded ? "收起目标" : `展开其余 ${goals.length - limit} 个目标`}
-          <ChevronDown aria-hidden="true" />
-        </button>
-      )}
-    </section>
   );
 }

@@ -195,7 +195,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await button(p, "新建任务组").click();
   await p.getByLabel("任务组名称").fill("实验材料");
   await save(p);
-  await button(p, "添加任务").click();
+  await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("整理样本");
   await p.getByLabel("截止日期").fill(add(day(), 3));
   await p.getByLabel("安排日期").fill(day());
@@ -215,6 +215,7 @@ test("goals, independent groups, scheduling and manual overrides", async ({
   await expect(p.getByLabel("撤销完成 整理样本")).toBeVisible();
   await p.reload();
   await p.goto("/#plans");
+  await button(p, "独立任务组").click();
   await expect(p.getByText("1 / 1")).toBeVisible();
 });
 test("goal cards reflect the grouped tasks and today's recurring completion", async ({
@@ -230,6 +231,10 @@ test("goal cards reflect the grouped tasks and today's recurring completion", as
       "读书计划",
       "课程报告",
       "一个很长的目标名称".repeat(5),
+      "六",
+      "七",
+      "八",
+      "最后一个长目标".repeat(8),
     ].map((title, i) => ({ id: "g" + i, title, body: "" })),
     groups: [
       { id: "a", goal: "g0", title: "代数" },
@@ -275,18 +280,24 @@ test("goal cards reflect the grouped tasks and today's recurring completion", as
   await expect(goal).toContainText("2 个任务组");
   await expect(goal).toContainText("已完成 1/2");
   await expect(goal).toContainText("50%");
-  await expect(p.locator(".goal-card")).toHaveCount(4);
+  await expect(p.locator(".goal-card")).toHaveCount(8);
+  await expect(p.locator(".group")).toHaveCount(0);
   await goal.click();
-  await expect(goal).toHaveAttribute("aria-pressed", "true");
+  await expect(p.locator(".goal-card,.taskline")).toHaveCount(0);
   await expect(p.locator(".group")).toHaveCount(2);
+  await button(p, "代数").click();
+  await expect(p.locator(".group")).toHaveCount(0);
   await p.getByRole("checkbox", { name: "完成 课后题" }).click();
+  await button(p, "全部目标").click();
   await expect(goal).toContainText("100%");
-  await goal.click();
+  await button(p, "全部任务组").click();
   await expect(button(p, "全部任务组")).toHaveAttribute("aria-pressed", "true");
   await expect(p.locator(".group")).toHaveCount(3);
   await button(p, "独立任务组").click();
   await expect(p.locator(".group")).toHaveCount(1);
-  await expect(p.locator(".group")).toContainText("打印讲义");
+  await button(p, "其他").click();
+  await expect(p.locator(".task-page")).toContainText("打印讲义");
+  await button(p, "全部目标").click();
 
   await p.setViewportSize({ width: 320, height: 730 });
   await expect(p.locator(".phone")).toBeVisible();
@@ -297,12 +308,12 @@ test("goal cards reflect the grouped tasks and today's recurring completion", as
     );
   expect(cards[0].top).toBe(cards[1].top);
   expect(cards[2].top).toBeGreaterThan(cards[0].bottom);
-  await button(p, "展开其余 1 个目标").click();
-  const last = button(p, board.goals[4].title);
+  await button(p, "下一页").click();
+  const last = button(p, board.goals[8].title);
   await last.click();
-  await button(p, "收起目标").click();
-  await expect(last).toHaveAttribute("aria-pressed", "true");
-  await expect(p.locator(".goal-focus h2")).toHaveText(board.goals[4].title);
+  await expect(p.locator(".goal-focus h2")).toHaveText(board.goals[8].title);
+  await button(p, "‹ 返回目标").click();
+  await expect(last).toBeVisible();
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
@@ -336,9 +347,12 @@ test("a first task under an empty goal stays in that goal", async ({
   await p.getByLabel("任务组名称").fill("新章节");
   await p.getByLabel("任务名称").fill("梳理背景");
   await save(p);
+  await button(p, "全部目标").click();
   await expect(button(p, "新目标")).toContainText("已完成 0/1");
+  await button(p, "新目标").click();
   await expect(p.locator(".group")).toHaveCount(1);
-  await expect(p.locator(".group")).toContainText("梳理背景");
+  await button(p, "新章节").click();
+  await expect(p.locator(".task-page")).toContainText("梳理背景");
   const { board }: { board: Board } = await (
     await request.get("/api/board")
   ).json();
@@ -877,7 +891,7 @@ test("unplanned tasks stay off the calendar until dropped or assigned", async ({
   await expect(p.getByLabel("截止日期")).toHaveValue("");
   await expect(p.getByLabel("安排日期")).toHaveValue("");
   await save(p);
-  await button(p, "添加任务").click();
+  await button(p, "新建任务").click();
   await p.getByLabel("任务名称").fill("整理摄影器材");
   await p.getByLabel("截止日期").fill(add(day(), 10));
   await save(p);
@@ -986,8 +1000,9 @@ test("typed importance survives editing, influences the matrix and can be cleare
   await expect(p.locator(".q2").getByText("回收包装")).toBeVisible();
   await p.reload();
   await button(p, "目标与任务").click();
+  await button(p, "全部任务").click();
   await p
-    .locator(".group .taskline")
+    .locator(".task-page .taskline")
     .getByText("回收包装", { exact: true })
     .click();
   await expect(p.getByLabel("重要性")).toHaveValue("low");
@@ -996,8 +1011,9 @@ test("typed importance survives editing, influences the matrix and can be cleare
   await p.getByRole("button", { name: /^每日看板/ }).click();
   await expect(p.locator(".q0").getByText("回收包装")).toBeVisible();
   await button(p, "目标与任务").click();
+  await button(p, "全部任务").click();
   await p
-    .locator(".group .taskline")
+    .locator(".task-page .taskline")
     .getByText("回收包装", { exact: true })
     .click();
   await p.getByLabel("重要性").selectOption("");
@@ -1300,4 +1316,36 @@ test.describe("phone dashboard", () => {
     await expect(p.locator(".phone-tile")).toHaveCount(4);
     await expect(p.locator(".sidebar")).toHaveCount(0);
   });
+});
+test("idea previews align and open the complete text across pages", async ({
+  page: p,
+  request,
+}) => {
+  const { account, version } = await (await request.get("/api/board")).json();
+  const ideas = Array.from({ length: 13 }, (_, i) => ({
+    id: "idea" + i,
+    created: Date.now() - i,
+    body: i ? "第" + i + "张卡" : "长文".repeat(300) + "结尾标记",
+  }));
+  expect(
+    (
+      await request.put("/api/board", {
+        headers: { Origin: "http://127.0.0.1:8065", "X-Personal-OS": account },
+        data: { version, board: { ...empty, ideas } },
+      })
+    ).ok(),
+  ).toBe(true);
+  await p.goto("/#ideas");
+  const cards = p.locator(".idea-cards article");
+  await expect(cards).toHaveCount(12);
+  expect(
+    new Set(
+      await cards.evaluateAll((nodes) => nodes.map((el) => el.clientHeight)),
+    ).size,
+  ).toBe(1);
+  await p.locator(".idea-preview").first().click();
+  await expect(p.getByRole("dialog")).toContainText("结尾标记");
+  await p.keyboard.press("Escape");
+  await button(p, "下一页").click();
+  await expect(cards).toHaveCount(1);
 });

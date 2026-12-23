@@ -1,9 +1,10 @@
+import { paginate } from "./Pager";
 import { ModelProfiles, blankModels } from "./ModelProfiles";
 import { DesktopAction } from "./DesktopTools";
 import { Devices } from "./Devices";
 import { useReviewStream } from "./ReviewStream";
 import { Tokens } from "./Tokens";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Check,
   KeyRound,
@@ -20,6 +21,7 @@ import {
 import { api } from "./api";
 import {
   clock,
+  plain,
   day,
   periods,
   span,
@@ -35,6 +37,14 @@ import { RichView, MarkdownEditor } from "./Markdown";
 
 export function Ideas() {
   const { board, open } = useOS();
+  const [page, show] = useState(0);
+  const [id, read] = useState<string>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const idea = board.ideas.find((i) => i.id === id);
+  const list = paginate(board.ideas, page, (n) => {
+    show(n);
+    document.querySelector(".idea-cards")?.scrollIntoView({ block: "start" });
+  });
   return (
     <>
       <Section
@@ -46,8 +56,8 @@ export function Ideas() {
           记下想法
         </button>
       </Section>
-      <div className="groups">
-        {board.ideas.map((i) => (
+      <div className="groups idea-cards">
+        {list.items.map((i) => (
           <article className="panel note" key={i.id}>
             <div className="row">
               <small>
@@ -62,10 +72,36 @@ export function Ideas() {
                 <Pencil />
               </button>
             </div>
-            <RichView value={i.body} />
+            <button
+              className="idea-preview"
+              onClick={() => {
+                read(i.id);
+                dialog.current?.showModal();
+              }}
+            >
+              <span>{plain(i.body).slice(0, 500)}</span>
+              <b>展开全文 ›</b>
+            </button>
           </article>
         ))}
       </div>
+      {list.controls}
+      <dialog
+        ref={dialog}
+        className="idea-reader"
+        aria-label="速记全文"
+        onClose={() => read(undefined)}
+      >
+        <div className="dialog-head">
+          <strong>
+            {idea && day(idea.created) + " · " + clock(idea.created)}
+          </strong>
+          <button className="btn" onClick={() => dialog.current?.close()}>
+            关闭
+          </button>
+        </div>
+        {idea && <RichView value={idea.body} />}
+      </dialog>
       {!board.ideas.length && (
         <Empty title="还没有记录想法" icon={<Lightbulb />}>
           点击任意页面上方的「速记」即可快速记录。

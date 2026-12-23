@@ -1,7 +1,8 @@
+import { paginate } from "./Pager";
 import { DesktopAction } from "./DesktopTools";
 import { useCalendarQueue } from "./CalendarQueue";
-import { useMemo, useState } from "react";
-import { GoalOverview, planOverview, type GroupSummary } from "./GoalOverview";
+import { useMemo, useState, useEffect, useRef } from "react";
+import { GoalCard, planOverview } from "./GoalOverview";
 import {
   CalendarPlus,
   ChevronLeft,
@@ -9,7 +10,6 @@ import {
   Flag,
   Folder,
   Layers,
-  LayoutGrid,
   Pencil,
   Plus,
   Target,
@@ -32,142 +32,92 @@ import { Checkbox, Empty, Progress, Section, useOS } from "./ui";
 import { TaskLine } from "./Daily";
 import { RichView } from "./Markdown";
 
-function GroupCard({ row }: { row: GroupSummary }) {
-  const { board, open, today, save } = useOS();
-  const { group, goal, items, done } = row;
-  return (
-    <section className="panel group" data-tone={goal?.tone}>
-      <div className="row">
-        <small className="group-origin">
-          {goal ? <Flag aria-hidden="true" /> : <Folder aria-hidden="true" />}
-          {goal?.title ?? "独立任务组"}
-        </small>
-        <button
-          className="icon"
-          aria-label={"编辑任务组 " + group.title}
-          onClick={() => open({ kind: "group", id: group.id })}
-        >
-          <Pencil />
-        </button>
-      </div>
-      <div className="row">
-        <h2>{group.title}</h2>
-        {items.length > 0 && (
-          <span>
-            {done} / {items.length}
-          </span>
-        )}
-      </div>
-      {items.length > 0 && <Progress done={done} total={items.length} />}
-      {items.map((t) => (
-        <div className={"taskline" + (t.done ? " finished" : "")} key={t.id}>
-          <Checkbox
-            on={t.done}
-            disabled={
-              !!t.repeat &&
-              ((!inRange(t.repeat, today) &&
-                !board.plans.some(
-                  (p) => p.task === t.id && p.date === today,
-                )) ||
-                statusFor(board, t.id, today) === "skip")
-            }
-            label={"完成 " + t.title}
-            toggle={() => save((b) => toggle(b, t.id, today))}
-          />
-          <button
-            className="linebody"
-            onClick={() => open({ kind: "task", id: t.id })}
-          >
-            <strong>{t.title}</strong>
-            <div className="meta">
-              {t.importance && (
-                <span>重要性{importanceText[t.importance]}</span>
-              )}
-              {t.deadline && (
-                <span className={t.deadline < today && !t.done ? "late" : ""}>
-                  <Flag />
-                  {t.deadline} 截止
-                </span>
-              )}
-              {t.repeat ? (
-                <span>{t.repeat.check ? "每日打卡" : "每日循环"}</span>
-              ) : (
-                !t.done && (
-                  <span>
-                    {board.plans.find((p) => p.task === t.id)?.date ?? "待安排"}
-                  </span>
-                )
-              )}
-            </div>
-          </button>
-          <button
-            className="icon"
-            aria-label={"安排 " + t.title}
-            onClick={() => open({ kind: "schedule", id: t.id })}
-          >
-            <CalendarPlus />
-          </button>
-        </div>
-      ))}
-      <button
-        className={items.length ? "text-btn more" : "text-btn group-first-task"}
-        onClick={() => open({ kind: "task", parent: group.id, goal: goal?.id })}
-      >
-        <Plus />
-        添加任务
-      </button>
-    </section>
-  );
-}
-
+type Layer = "目标" | "任务组" | "任务";
 export function Plans() {
-  const { board: b, open, today, go } = useOS();
+  const { board: b, open, today, go, save } = useOS();
   const waiting = unscheduled(b).length;
-  const [selected, select] = useState<string | null>();
   const { goals, groups, completed } = useMemo(
     () => planOverview(b, today),
     [b, today],
   );
-  const filter = goals.find((g) => g.id === selected);
-  const independent = groups.filter((row) => !row.goal);
-  const [query, search] = useState("");
-  const key = query.trim().toLowerCase();
-  const scope = filter
-    ? groups.filter((row) => row.goal === filter)
-    : selected === null
-      ? independent
-      : groups;
-  const visible = scope.filter(
-    (r) =>
-      !key ||
-      [r.goal?.title, r.group.title, ...r.items.map((t) => t.title)].some(
-        (name) => name?.toLowerCase().includes(key),
-      ),
+  const [layer, view] = useState<Layer>(
+    goals.length ? "目标" : groups.length ? "任务组" : "目标",
   );
-  const matches = key
-    ? goals.filter(
-        (g) =>
-          g.title.toLowerCase().includes(key) ||
-          visible.some((r) => r.goal === g),
+  const [parent, select] = useState<string | null>();
+  const [group, enter] = useState<string>();
+  const [query, search] = useState("");
+  const [pages, setPages] = useState({ 目标: 0, 任务组: 0, 任务: 0 });
+  function navigate(
+    level: Layer,
+    goal?: string | null,
+    id?: string,
+    back = false,
+  ) {
+    const toolbar = document.querySelector(".plan-toolbar");
+    if (toolbar && toolbar.getBoundingClientRect().top < 0)
+      toolbar.scrollIntoView();
+    view(level);
+    select(goal);
+    enter(id);
+    if (!back) setPages((p) => ({ ...p, [level]: 0 }));
+  }
+  const filter = goals.find((g) => g.id === parent);
+  const key = query.trim().toLowerCase();
+  const hit = (name?: string) => !!name?.toLowerCase().includes(key);
+  const matching = groups.filter(
+    (r) =>
+      hit(r.group.title) ||
+      hit(r.goal?.title) ||
+      r.items.some((t) => hit(t.title)),
+  );
+  const ids = new Set(matching.map((r) => r.goal?.id));
+  const targets = goals.filter((g) => hit(g.title) || ids.has(g.id));
+  const scope = matching.filter((r) =>
+    filter ? r.goal === filter : parent !== null || !r.goal,
+  );
+  const active = groups.find((r) => r.group.id === group);
+  const allTasks = matching.flatMap((row) =>
+    row.items
+      .filter(
+        (t) => hit(t.title) || hit(row.group.title) || hit(row.goal?.title),
       )
-    : goals;
-  const createGroup = () => open({ kind: "group", parent: filter?.id });
-  const options = [
-    {
-      name: "全部任务组",
-      count: groups.length,
-      current: !filter && selected !== null,
-      icon: LayoutGrid,
-      value: undefined,
-    },
-    {
-      name: "独立任务组",
-      count: independent.length,
-      current: selected === null,
-      icon: Folder,
-      value: null,
-    },
-  ];
+      .map((t) => ({ row, t })),
+  );
+  const tasks = active ? allTasks.filter((x) => x.row === active) : allTasks;
+  const counts = [targets.length, matching.length, allTasks.length];
+  const previous = useRef(b);
+  useEffect(() => {
+    const old = previous.current;
+    previous.current = b;
+    if (b.goals.length > old.goals.length) {
+      search("");
+      navigate("目标");
+      setPages((p) => ({ ...p, 目标: Math.floor((b.goals.length - 1) / 8) }));
+    } else if (
+      b.groups.length > old.groups.length &&
+      b.tasks.length === old.tasks.length
+    ) {
+      const goal = b.groups.at(-1)?.goal;
+      search("");
+      navigate("任务组", goal);
+      setPages((p) => ({
+        ...p,
+        任务组: Math.floor(
+          (b.groups.filter((g) => g.goal === goal).length - 1) / 12,
+        ),
+      }));
+    }
+  }, [b]);
+  const createGroup = () =>
+    open({ kind: "group", parent: active?.goal?.id ?? filter?.id });
+  function turn(page: number) {
+    setPages({ ...pages, [layer]: page });
+    document.querySelector(".plan-toolbar")?.scrollIntoView({ block: "start" });
+  }
+  const goalPage = paginate(targets, pages.目标, turn, 8),
+    groupPage = paginate(scope, pages.任务组, turn),
+    taskPage = paginate(tasks, pages.任务, turn);
+  const tabs = ["目标", "任务组", "任务"] as const;
   return (
     <div className="plans">
       <Section
@@ -191,8 +141,8 @@ export function Plans() {
           onClick={() =>
             open({
               kind: "task",
-              parent: visible[0]?.group.id ?? "",
-              goal: filter?.id,
+              parent: active?.group.id ?? scope[0]?.group.id ?? "",
+              goal: active?.goal?.id ?? filter?.id,
             })
           }
         >
@@ -200,33 +150,31 @@ export function Plans() {
           新建任务
         </button>
       </Section>
-      {(groups.length > 5 || goals.length > 4 || query) && (
-        <input
-          className="plan-search"
-          type="search"
-          placeholder="搜索目标、任务组或任务"
-          aria-label="搜索目标、任务组或任务"
-          value={query}
-          onChange={(e) => {
-            search(e.target.value);
-            select(undefined);
-          }}
-        />
-      )}
-      <GoalOverview goals={matches} selected={filter?.id} select={select} />
+
+      <input
+        className="plan-search"
+        type="search"
+        placeholder="搜索目标、任务组或任务"
+        aria-label="搜索目标、任务组或任务"
+        value={query}
+        onChange={(e) => {
+          search(e.target.value);
+          select(undefined);
+          enter(undefined);
+          setPages({ 目标: 0, 任务组: 0, 任务: 0 });
+        }}
+      />
       <div className="plan-toolbar">
-        <div className="plan-scopes" role="group" aria-label="任务组范围">
-          {options.map(({ name, count, current, icon: Icon, value }) => (
+        <div className="plan-scopes" role="group" aria-label="浏览层级">
+          {tabs.map((tab, i) => (
             <button
-              key={name}
-              aria-label={name}
-              aria-pressed={current}
-              aria-controls="plan-groups"
-              onClick={() => select(value)}
+              key={tab}
+              aria-label={"全部" + tab}
+              aria-pressed={layer === tab}
+              onClick={() => navigate(tab)}
             >
-              <Icon aria-hidden="true" />
-              {name}
-              <span>{count}</span>
+              {tab}
+              <span>{counts[i]}</span>
             </button>
           ))}
         </div>
@@ -237,52 +185,200 @@ export function Plans() {
           </button>
         )}
       </div>
-      <div id="plan-groups">
-        {filter && (
-          <section className="panel goal-focus" data-tone={filter.tone}>
-            <div className="row">
-              <h2>
-                <Flag aria-hidden="true" />
-                {filter.title}
-              </h2>
-              <button
-                className="btn"
-                onClick={() => open({ kind: "goal", id: filter.id })}
-              >
-                <Pencil />
-                编辑目标
-              </button>
-            </div>
-            {plain(filter.body).trim() && <RichView value={filter.body} />}
-          </section>
-        )}
-        <div className="groups">
-          {visible.map((row) => (
-            <GroupCard key={row.group.id} row={row} />
-          ))}
-        </div>
-        {!visible.length && key && <p>没有匹配的任务组</p>}
-        {!visible.length && !key && (
-          <Empty
-            title={selected === null ? "还没有独立任务组" : "还没有任务组"}
-            icon={<Layers />}
+      {layer === "目标" && (
+        <>
+          <div className="goal-list">
+            {goalPage.items.map((goal) => (
+              <GoalCard
+                key={goal.id}
+                goal={goal}
+                select={() => navigate("任务组", goal.id)}
+              />
+            ))}
+          </div>
+          {!targets.length && <p>{key ? "没有匹配的目标" : "还没有目标"}</p>}
+          {goalPage.controls}
+          <button
+            className="btn independent-link"
+            onClick={() => navigate("任务组", null)}
+            aria-label="独立任务组"
           >
-            {filter
-              ? "先为这个目标创建一个任务组，再添加具体任务。"
-              : selected === null
-                ? "不属于任何目标的任务组会显示在这里。"
-                : "任务组可以独立存在，也可以放在一个目标下。"}
-            <button className="btn" onClick={createGroup}>
-              <Plus />
-              创建任务组
+            <Folder />
+            独立任务组 · {matching.filter((r) => !r.goal).length}
+            <ChevronRight />
+          </button>
+        </>
+      )}
+      {layer === "任务组" && (
+        <>
+          <div className="plan-path">
+            <button
+              onClick={() => navigate("目标", undefined, undefined, true)}
+            >
+              ‹ 返回目标
             </button>
-          </Empty>
-        )}
-      </div>
+            <button
+              aria-pressed={parent === null}
+              onClick={() =>
+                navigate("任务组", parent === null ? undefined : null)
+              }
+            >
+              独立任务组
+            </button>
+          </div>
+          {filter && (
+            <section className="panel goal-focus" data-tone={filter.tone}>
+              <div className="row">
+                <h2>
+                  <Flag aria-hidden="true" />
+                  {filter.title}
+                </h2>
+                <button
+                  className="btn"
+                  onClick={() => open({ kind: "goal", id: filter.id })}
+                >
+                  <Pencil />
+                  编辑目标
+                </button>
+              </div>
+              {plain(filter.body).trim() && <RichView value={filter.body} />}
+            </section>
+          )}
+          <div className="groups">
+            {groupPage.items.map(({ group, goal, done, items }) => (
+              <section
+                className="panel group group-summary"
+                key={group.id}
+                data-tone={goal?.tone}
+              >
+                <div className="row">
+                  <small className="group-origin">
+                    {goal ? <Flag /> : <Folder />}
+                    {goal?.title ?? "独立任务组"}
+                  </small>
+                  <button
+                    className="icon"
+                    aria-label={"编辑任务组 " + group.title}
+                    onClick={() => open({ kind: "group", id: group.id })}
+                  >
+                    <Pencil />
+                  </button>
+                </div>
+                <button
+                  className="group-open"
+                  aria-label={group.title}
+                  title={group.title}
+                  onClick={() => navigate("任务", parent, group.id)}
+                >
+                  <strong>{group.title}</strong>
+                  <span>
+                    {items.length ? done + " / " + items.length : "暂无任务"}
+                  </span>
+                  <ChevronRight />
+                </button>
+                <Progress done={done} total={items.length || 1} />
+              </section>
+            ))}
+          </div>
+          {!scope.length && (
+            <p>
+              {key
+                ? "没有匹配的任务组"
+                : "还没有任务组，点击「新建任务组」添加。"}
+            </p>
+          )}
+          {groupPage.controls}
+        </>
+      )}
+      {layer === "任务" && (
+        <>
+          {active && (
+            <>
+              <div className="plan-path">
+                <button
+                  onClick={() => navigate("任务组", parent, undefined, true)}
+                >
+                  ‹ 返回任务组
+                </button>
+                {active.goal?.title ?? "独立任务组"}
+              </div>
+              <h2>{active.group.title}</h2>
+            </>
+          )}
+          <div className="panel task-page">
+            {taskPage.items.map(({ row, t }) => (
+              <div
+                className={"taskline" + (t.done ? " finished" : "")}
+                key={t.id}
+              >
+                <Checkbox
+                  on={t.done}
+                  disabled={
+                    !!t.repeat &&
+                    ((!inRange(t.repeat, today) &&
+                      !b.plans.some(
+                        (p) => p.task === t.id && p.date === today,
+                      )) ||
+                      statusFor(b, t.id, today) === "skip")
+                  }
+                  label={"完成 " + t.title}
+                  toggle={() => save((b) => toggle(b, t.id, today))}
+                />
+                <button
+                  className="linebody"
+                  onClick={() => open({ kind: "task", id: t.id })}
+                >
+                  <strong>{t.title}</strong>
+                  <div className="meta">
+                    {!active && (
+                      <span>
+                        {row.goal?.title ?? "独立任务组"} / {row.group.title}
+                      </span>
+                    )}
+                    {t.importance && (
+                      <span>重要性{importanceText[t.importance]}</span>
+                    )}
+                    {t.deadline && (
+                      <span
+                        className={t.deadline < today && !t.done ? "late" : ""}
+                      >
+                        <Flag />
+                        {t.deadline} 截止
+                      </span>
+                    )}
+                    {t.repeat ? (
+                      <span>{t.repeat.check ? "每日打卡" : "每日循环"}</span>
+                    ) : (
+                      !t.done && (
+                        <span>
+                          {b.plans.find((p) => p.task === t.id)?.date ??
+                            "待安排"}
+                        </span>
+                      )
+                    )}
+                  </div>
+                </button>
+                <button
+                  className="icon"
+                  aria-label={"安排 " + t.title}
+                  onClick={() => open({ kind: "schedule", id: t.id })}
+                >
+                  <CalendarPlus />
+                </button>
+              </div>
+            ))}
+            {!tasks.length && (
+              <p>
+                {key ? "没有匹配的任务" : "还没有任务，点击「新建任务」添加。"}
+              </p>
+            )}
+          </div>
+          {taskPage.controls}
+        </>
+      )}
     </div>
   );
 }
-
 export function Calendar() {
   const { board, date, today, setDate, open } = useOS();
   const queue = useCalendarQueue();
