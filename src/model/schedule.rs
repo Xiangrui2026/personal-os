@@ -226,8 +226,8 @@ fn poll(db: &Db, now: i64) -> crate::db::Result<Vec<(String, Detail)>> {
     let mut jobs = Vec::new();
     let owners = db.run(|conn| {
         conn.prepare("SELECT owner FROM timed")?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            .query_map(crate::pg::params![], |r| r.get::<String>(0))?
+            .collect::<crate::pg::Result<Vec<_>>>()
     })?;
     for owner in owners {
         let Ok((version, mut board)) = db.read(&owner) else {
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn scheduler_is_idempotent_and_preserves_notes_when_linking() {
         let (b, _, start) = fixture();
-        let db = Db::open(":memory:").unwrap();
+        let db = Db::open("fresh").unwrap();
         db.save("alice", 0, &b).unwrap();
         for now in [start - 1, start + 5300, start + 20500] {
             poll(&db, now).unwrap();

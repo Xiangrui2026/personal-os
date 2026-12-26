@@ -5,6 +5,7 @@ mod notes;
 pub(crate) mod reading;
 mod recognition;
 mod store;
+pub(crate) use store::blob as verify_blob;
 mod transcription;
 mod upload;
 pub(crate) use notes::{acknowledge, append_material, dirty_days, revision, summary};

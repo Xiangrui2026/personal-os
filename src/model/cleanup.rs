@@ -4,9 +4,9 @@ use crate::db::{Db, Result};
 // The first deployment leaves time to mark existing groups before the first midnight pass.
 pub(crate) fn daily(db: &Db, day: NaiveDate) -> Result<()> {
     let owners=db.run(|c|{
-        c.execute("INSERT OR IGNORE INTO maintenance VALUES('completed',?)",[day.to_string()])?;
-        c.prepare("SELECT owner FROM boards WHERE EXISTS (SELECT 1 FROM maintenance WHERE job='completed' AND day<?)")?
-            .query_map([day.to_string()],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()
+        c.execute("INSERT INTO maintenance VALUES('completed',$1) ON CONFLICT DO NOTHING",crate::pg::params![day.to_string()])?;
+        c.prepare("SELECT owner FROM boards WHERE EXISTS (SELECT 1 FROM maintenance WHERE job='completed' AND day<$1)")?
+            .query_map(crate::pg::params![day.to_string()],|r|r.get::<String>(0))?.collect::<crate::pg::Result<Vec<_>>>()
     })?;
     if owners.is_empty() {
         return Ok(());
@@ -28,8 +28,8 @@ pub(crate) fn daily(db: &Db, day: NaiveDate) -> Result<()> {
     }
     db.run(|c| {
         c.execute(
-            "UPDATE maintenance SET day=? WHERE job='completed'",
-            [day.to_string()],
+            "UPDATE maintenance SET day=$1 WHERE job='completed'",
+            crate::pg::params![day.to_string()],
         )
     })?;
     Ok(())
@@ -79,7 +79,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn cleanup_preserves_boundary_exempt_groups_and_time() {
-        let db = Db::open(":memory:").unwrap();
+        let db = Db::open("fresh").unwrap();
         let day: NaiveDate = "2026-12-23".parse().unwrap();
         let b:Board=serde_json::from_value(json!({
             "goals":[],"groups":[{"id":"g","title":"常规"},{"id":"p","title":"保留","keepCompleted":true}],

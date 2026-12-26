@@ -18,6 +18,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 960 },
   },
   webServer: {
+    env: { TEST_SCHEMA: "test_browser_" + Date.now() },
     command: '"' + bin + '" --demo',
     cwd,
     url: "http://127.0.0.1:8065/healthz",

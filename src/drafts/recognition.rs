@@ -2,12 +2,12 @@ use super::{
     App, Date, Json, NaiveDate, Result, State, Status, User, Value, json, store,
     transcription::{self, Transcript},
 };
+use crate::pg::{Connection, OptionalExtension, params};
 use crate::{
     ai,
     model::{Board, Idea},
 };
 use axum::{http::HeaderMap, response::Response};
-use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 struct Page {
@@ -44,7 +44,7 @@ fn pending(s: &App, owner: &str, day: NaiveDate, automatic: bool) -> Result<Vec<
     s.db.run(|c| {
         let mut st=c.prepare(
       "SELECT d.id,p.page,p.version,d.created FROM draft_pages p JOIN drafts d ON d.id=p.draft
-        WHERE d.owner=? AND d.day=? AND p.markdown IS NULL AND (p.error IS NULL OR ?)
+        WHERE d.owner=$1 AND d.day=$2 AND p.markdown IS NULL AND (p.error IS NULL OR $3)
         ORDER BY d.created,d.id,p.page")?;
         st.query_map(params![owner, day.to_string(), !automatic], |r| {
             Ok(Page {
@@ -67,10 +67,10 @@ fn record_failure(s: &App, owner: &str, day: NaiveDate, page: &Page, status: Sta
         _ => "图像识别未完成，请检查视觉模型和 API Key 后重试。",
     };
     s.db.run(|c| {
-        let tx = c.unchecked_transaction()?;
+        let tx = c.write()?;
         let changed=tx.execute(
-      "UPDATE draft_pages SET error=? WHERE draft=? AND page=? AND version=? AND markdown IS NULL
-       AND EXISTS (SELECT 1 FROM drafts WHERE id=? AND owner=?)",
+      "UPDATE draft_pages SET error=$1 WHERE draft=$2 AND page=$3 AND version=$4 AND markdown IS NULL
+       AND EXISTS (SELECT 1 FROM drafts WHERE id=$5 AND owner=$6)",
       params![reason,page.id,page.number,page.version,page.id,owner])?;
         if changed > 0 {
             store::mark(&tx, owner, &day.to_string())?;
@@ -87,15 +87,17 @@ fn merge_ideas(
     day: NaiveDate,
     uploaded: i64,
     ideas: Vec<String>,
-) -> rusqlite::Result<Result<(Vec<String>, u32)>> {
+) -> crate::pg::Result<Result<(Vec<String>, u32)>> {
     let mut ids = Vec::new();
     if ideas.is_empty() {
         return Ok(Ok((ids, 0)));
     }
     let raw: Option<String> = tx
-        .query_row("SELECT board FROM boards WHERE owner=?", [owner], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT board FROM boards WHERE owner=$1",
+            crate::pg::params![owner],
+            |r| r.get(0),
+        )
         .optional()?;
     let mut board: Board = match raw {
         None => Board::default(),
@@ -139,8 +141,8 @@ fn merge_ideas(
             return Ok(Err(Status::PAYLOAD_TOO_LARGE));
         }
         tx.execute(
-            "INSERT INTO boards(owner,version,board) VALUES(?,1,?)
-       ON CONFLICT(owner) DO UPDATE SET version=version+1,board=excluded.board",
+            "INSERT INTO boards(owner,version,board) VALUES($1,1,$2)
+       ON CONFLICT(owner) DO UPDATE SET version=boards.version+1,board=excluded.board",
             params![owner, data],
         )?;
     }
@@ -172,11 +174,11 @@ fn commit(
     }
     let bytes = encrypted.iter().map(|b| b.len() as i64).sum::<i64>();
     s.db.run(|c| {
-        let tx = c.unchecked_transaction()?;
+        let tx = c.write()?;
         let changed = tx.execute(
-            "UPDATE draft_pages SET markdown=?,error=NULL,version=version+1
-       WHERE draft=? AND page=? AND version=? AND markdown IS NULL
-       AND EXISTS (SELECT 1 FROM drafts WHERE id=? AND owner=? AND day=?)",
+            "UPDATE draft_pages SET markdown=$1,error=NULL,version=version+1
+       WHERE draft=$2 AND page=$3 AND version=$4 AND markdown IS NULL
+       AND EXISTS (SELECT 1 FROM drafts WHERE id=$5 AND owner=$6 AND day=$7)",
             params![
                 markdown,
                 page.id,
@@ -195,12 +197,12 @@ fn commit(
         }
         for (i, blob) in encrypted.into_iter().enumerate() {
             tx.execute(
-                "INSERT INTO draft_blobs(draft,page,part,sealed) VALUES(?,?,?,?)",
+                "INSERT INTO draft_blobs(draft,page,part,sealed) VALUES($1,$2,$3,$4)",
                 params![page.id, page.number, i as u32 + 1, blob],
             )?;
         }
         tx.execute(
-            "UPDATE drafts SET stored=stored+? WHERE id=?",
+            "UPDATE drafts SET stored=stored+$1 WHERE id=$2",
             params![bytes, page.id],
         )?;
         let (ids, added) = match merge_ideas(&tx, owner, day, page.created, ideas)? {
@@ -208,7 +210,7 @@ fn commit(
             Err(e) => return Ok(Err(e)),
         };
         tx.execute(
-            "UPDATE draft_pages SET ideas=? WHERE draft=? AND page=?",
+            "UPDATE draft_pages SET ideas=$1 WHERE draft=$2 AND page=$3",
             params![json!(ids).to_string(), page.id, page.number],
         )?;
         store::mark(&tx, owner, &day.to_string())?;

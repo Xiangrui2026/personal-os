@@ -1,3 +1,4 @@
+use crate::pg::{OptionalExtension, params};
 use crate::{
     App, Status, ai,
     auth::User,
@@ -12,7 +13,6 @@ use axum::{
     response::Response,
 };
 use chrono::{Days, NaiveDate, Utc};
-use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -45,9 +45,9 @@ pub async fn save_personal(
         let key = period.key();
         let old = c
             .query_row(
-                "SELECT extra FROM reports WHERE owner=? AND period=?",
+                "SELECT extra FROM reports WHERE owner=$1 AND period=$2",
                 params![user.sub, key],
-                |r| r.get::<_, String>(0),
+                |r| r.get::<String>(0),
             )
             .optional()?
             .unwrap_or_default();
@@ -58,7 +58,7 @@ pub async fn save_personal(
             return Ok(false);
         }
         c.execute(
-            "INSERT INTO reports(owner,period,body,extra,created) VALUES(?,?,'',?,?)
+            "INSERT INTO reports(owner,period,body,extra,created) VALUES($1,$2,'',$3,$4)
           ON CONFLICT(owner,period) DO UPDATE SET extra=excluded.extra,
           created=CASE WHEN reports.body='' THEN excluded.created ELSE reports.created END",
             params![user.sub, key, req.extra, Utc::now().timestamp_millis()],
@@ -72,8 +72,8 @@ pub async fn save_personal(
 }
 pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let reports=s.db.run(|c|{
- let mut stmt=c.prepare("SELECT period,body,extra,created FROM reports WHERE owner=? AND (body<>'' OR extra<>'') ORDER BY created DESC")?;
- stmt.query_map([user.sub],|r|Ok(json!({"key":r.get::<_,String>(0)?,"body":r.get::<_,String>(1)?,"extra":r.get::<_,String>(2)?,"created":r.get::<_,i64>(3)?})))?.collect()
+ let mut stmt=c.prepare("SELECT period,body,extra,created FROM reports WHERE owner=$1 AND (body<>'' OR extra<>'') ORDER BY created DESC")?;
+ stmt.query_map(crate::pg::params![user.sub],|r|Ok(json!({"key":r.get::<String>(0)?,"body":r.get::<String>(1)?,"extra":r.get::<String>(2)?,"created":r.get::<i64>(3)?})))?.collect()
  })?;
     Ok(Json(reports))
 }
@@ -110,11 +110,11 @@ pub async fn daily(
     let p = Period::for_day("day", q.date).ok_or(Status::BAD_REQUEST)?;
     let report = s.db.run(|c| {
         c.query_row(
-            "SELECT body,extra,created FROM reports WHERE owner=? AND period=?",
+            "SELECT body,extra,created FROM reports WHERE owner=$1 AND period=$2",
             params![user.sub, p.key()],
             |r| {
-                Ok(json!({"key":p.key(),"body":r.get::<_,String>(0)?,
-        "extra":r.get::<_,String>(1)?,"created":r.get::<_,i64>(2)?}))
+                Ok(json!({"key":p.key(),"body":r.get::<String>(0)?,
+        "extra":r.get::<String>(1)?,"created":r.get::<i64>(2)?}))
             },
         )
         .optional()
@@ -135,23 +135,23 @@ fn materials(s: &App, id: &str, p: &Period) -> Result<String> {
     }
     let mut appendices = Vec::new();
     s.db.run(|c|{
-        let mut stmt=c.prepare("SELECT period,body,extra FROM reports WHERE owner=? AND period>=? AND period<=? AND (body<>'' OR extra<>'') ORDER BY period")?;
-        let mut rows=stmt.query(params![id,format!("day:{}",p.start),format!("day:{}",p.end)])?;
-        while let Some(row)=rows.next()? {
-            let date=row.get::<_,String>(0)?;
-            let body=row.get::<_,String>(1)?;
-            let extra=row.get::<_,String>(2)?;
+        let mut stmt=c.prepare("SELECT period,body,extra FROM reports WHERE owner=$1 AND period>=$2 AND period<=$3 AND (body<>'' OR extra<>'') ORDER BY period")?;
+        let rows=stmt.query(params![id,format!("day:{}",p.start),format!("day:{}",p.end)])?;
+        for row in rows {
+            let date=row.get::<String>(0)?;
+            let body=row.get::<String>(1)?;
+            let extra=row.get::<String>(2)?;
             appendices.push(format!("{} 日复盘（与原始记录核对，避免重复统计）\n{body}\n当日个人手写复盘：{extra}",&date[4..]));
         }
-        let mut stmt=c.prepare("SELECT period,extra FROM reports WHERE owner=? AND period NOT LIKE 'day:%' AND extra<>'' ORDER BY period")?;
-        let mut rows=stmt.query([id])?;
-        while let Some(row)=rows.next()? {
-            let key=row.get::<_,String>(0)?;
+        let mut stmt=c.prepare("SELECT period,extra FROM reports WHERE owner=$1 AND period NOT LIKE 'day:%' AND extra<>'' ORDER BY period")?;
+        let rows=stmt.query(crate::pg::params![id])?;
+        for row in rows {
+            let key=row.get::<String>(0)?;
             if let Some((kind,date))=key.split_once(':')
               && let Ok(date)=date.parse::<NaiveDate>()
               && let Some(source)=Period::for_day(kind,date)
               && source.kind!=p.kind && p.contains(source.end) && source.end-source.start < p.end-p.start {
-                appendices.push(format!("{key} 个人手写复盘：{}",row.get::<_,String>(1)?));
+                appendices.push(format!("{key} 个人手写复盘：{}",row.get::<String>(1)?));
             }
         }
         Ok(())
@@ -218,13 +218,13 @@ async fn run(s: &App, id: &str, p: &Period, extra: Option<&str>, automatic: bool
     } else {
         None
     };
-    let clean = |c: &rusqlite::Connection| drafts::acknowledge(c, id, p.start, revision);
+    let clean = |c: &crate::pg::Connection| drafts::acknowledge(c, id, p.start, revision);
     let previous = {
         s.db.run(|c| {
             c.query_row(
-                "SELECT extra FROM reports WHERE owner=? AND period=?",
+                "SELECT extra FROM reports WHERE owner=$1 AND period=$2",
                 params![id, key],
-                |r| r.get::<_, String>(0),
+                |r| r.get::<String>(0),
             )
             .optional()
         })?
@@ -246,8 +246,8 @@ async fn run(s: &App, id: &str, p: &Period, extra: Option<&str>, automatic: bool
         hash.update(part.as_bytes());
     }
     let fingerprint = format!("{:x}", hash.finalize());
-    if automatic && s.db.run(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM report_inputs WHERE owner=? AND period=? AND fingerprint=?)",
-        params![id,key,fingerprint],|r|r.get::<_,bool>(0)))? {return s.db.run(clean);}
+    if automatic && s.db.run(|c| c.query_row("SELECT EXISTS(SELECT 1 FROM report_inputs WHERE owner=$1 AND period=$2 AND fingerprint=$3)",
+        params![id,key,fingerprint],|r|r.get::<bool>(0)))? {return s.db.run(clean);}
     ai::stream::stage("整理复盘材料").await;
     let feature = if p.kind == "day" {
         ai::Feature::Daily
@@ -264,13 +264,13 @@ async fn run(s: &App, id: &str, p: &Period, extra: Option<&str>, automatic: bool
     ai::stream::stage("生成复盘").await;
     let content = ai::write(s, id, feature, &prompt, &text).await?;
     s.db.run(|c| {
-        let tx = c.unchecked_transaction()?;
+        let tx = c.write()?;
         tx.execute(
-            "INSERT INTO reports VALUES(?,?,?,?,?) ON CONFLICT(owner,period) DO UPDATE SET body=excluded.body,created=excluded.created,extra=CASE WHEN reports.extra=? THEN excluded.extra ELSE reports.extra END",
+            "INSERT INTO reports VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner,period) DO UPDATE SET body=excluded.body,created=excluded.created,extra=CASE WHEN reports.extra=$6 THEN excluded.extra ELSE reports.extra END",
             params![id, key, content, saved_extra, Utc::now().timestamp_millis(),previous],
         )?;
         tx.execute(
-            "INSERT OR REPLACE INTO report_inputs VALUES(?,?,?)",
+            "INSERT INTO report_inputs VALUES($1,$2,$3) ON CONFLICT(owner,period) DO UPDATE SET fingerprint=excluded.fingerprint",
             params![id, key, fingerprint],
         )?;
         clean(&tx)?;
@@ -289,7 +289,7 @@ async fn catch_up(s: &App, id: &str, kind: &str, day: NaiveDate) -> Result<()> {
     let last_closed = Period::for_day(kind, day).ok_or(Status::BAD_REQUEST)?.start - Days::new(1);
     let last: Option<String> = s.db.run(|c| {
         c.query_row(
-            "SELECT day FROM checkpoint WHERE owner=? AND kind=?",
+            "SELECT day FROM checkpoint WHERE owner=$1 AND kind=$2",
             params![id, kind],
             |r| r.get(0),
         )
@@ -307,7 +307,7 @@ async fn catch_up(s: &App, id: &str, kind: &str, day: NaiveDate) -> Result<()> {
         run(s, id, &period, None, true).await?;
         s.db.run(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO checkpoint VALUES(?,?,?)",
+                "INSERT INTO checkpoint VALUES($1,$2,$3) ON CONFLICT(owner,kind) DO UPDATE SET day=excluded.day",
                 params![id, kind, period.end.to_string()],
             )
         })?;
@@ -329,9 +329,9 @@ async fn changed_days(s: &App, id: &str, day: NaiveDate) -> Result<()> {
 async fn scheduled_reviews(s: &App, day: NaiveDate) -> Result<()> {
     let users = s.db.run(|c| {
         let mut st =
-            c.prepare("SELECT owner FROM config WHERE json_extract(config,'$.autoReview')=1")?;
-        st.query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()
+            c.prepare("SELECT owner FROM config WHERE config::json->>'autoReview'='true'")?;
+        st.query_map(crate::pg::params![], |r| r.get::<String>(0))?
+            .collect::<crate::pg::Result<Vec<_>>>()
     })?;
     for id in users {
         if let Err(e) = changed_days(s, &id, day).await {
@@ -377,7 +377,7 @@ mod tests {
     };
     #[tokio::test]
     async fn personal_notes_are_independent_and_preserve_ai() {
-        let s = crate::service(true, ":memory:").unwrap();
+        let s = crate::service(true, "fresh").unwrap();
         let date: NaiveDate = "2023-12-31".parse().unwrap();
         let user = User {
             sub: "alice".into(),
@@ -405,8 +405,13 @@ mod tests {
                 .unwrap()
                 .contains("# 学习")
         );
-        s.db.run(|c| c.execute("UPDATE reports SET body='AI',created=100", []))
-            .unwrap();
+        s.db.run(|c| {
+            c.execute(
+                "UPDATE reports SET body='AI',created=100",
+                crate::pg::params![],
+            )
+        })
+        .unwrap();
         write("# 学习", "修订").await.unwrap();
         let row = daily(State(s.clone()), user.clone(), Query(DateQuery { date }))
             .await
@@ -451,7 +456,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let worker = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-        let mut s = crate::service(true, ":memory:").unwrap();
+        let mut s = crate::service(true, "fresh").unwrap();
         Arc::get_mut(&mut s).unwrap().test_api = Some(format!("http://{addr}").parse().unwrap());
         let user = User {
             sub: "alice".into(),
@@ -464,8 +469,8 @@ mod tests {
         );
         s.db.run(|c| {
             c.execute(
-                "INSERT INTO boards VALUES('alice',1,?)",
-                [serde_json::to_string(&b).unwrap()],
+                "INSERT INTO boards VALUES('alice',1,$1)",
+                crate::pg::params![serde_json::to_string(&b).unwrap()],
             )
         })
         .unwrap();

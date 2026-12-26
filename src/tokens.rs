@@ -1,4 +1,5 @@
 //! Personal automation tokens are opaque, user-owned, revocable, and never IAM credentials.
+use crate::pg::{OptionalExtension, params};
 use crate::{App, Status, auth::User, db::Result};
 use axum::{
     Json,
@@ -6,7 +7,6 @@ use axum::{
     http::{Method, header, request::Parts},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -29,7 +29,7 @@ pub(crate) fn authenticate(s: &App, p: &Parts) -> Result<User> {
     let (owner, write, upload,reading): (String, bool, bool,bool) =
         s.db.run(|conn| {
             conn.query_row(
-                "SELECT owner,can_write,upload_only,reading_only FROM tokens WHERE digest=? AND expires>?",
+                "SELECT owner,can_write,upload_only,reading_only FROM tokens WHERE digest=$1 AND expires>$2",
                 params![digest(value), now()],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
             )
@@ -90,10 +90,10 @@ pub async fn issue(
     let created = now();
     let expires = created + req.days * 86_400_000;
     let changed = s.db.run(|c| {
-        c.execute("DELETE FROM tokens WHERE expires<=?", [created])?;
+        c.execute("DELETE FROM tokens WHERE expires<=$1", crate::pg::params![created])?;
         c.execute(
             "INSERT INTO tokens (id,owner,label,can_write,digest,created,expires,upload_only,reading_only)
-             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=?2)<30",
+             SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE (SELECT COUNT(*) FROM tokens WHERE owner=$2)<30",
             params![
                 id,
                 user.sub,
@@ -114,10 +114,10 @@ pub async fn issue(
 
 pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let tokens=s.db.run(|conn|{
-        let mut query=conn.prepare("SELECT id,label,can_write,created,expires,upload_only,reading_only FROM tokens WHERE owner=? AND expires>? ORDER BY created DESC")?;
+        let mut query=conn.prepare("SELECT id,label,can_write,created,expires,upload_only,reading_only FROM tokens WHERE owner=$1 AND expires>$2 ORDER BY created DESC")?;
         query.query_map(params![user.sub,now()],|r|Ok(json!({
-            "id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"write":r.get::<_,bool>(2)?,
-            "created":r.get::<_,i64>(3)?,"expires":r.get::<_,i64>(4)?,"uploadOnly":r.get::<_,bool>(5)?,"readingOnly":r.get::<_,bool>(6)?
+            "id":r.get::<String>(0)?,"label":r.get::<String>(1)?,"write":r.get::<bool>(2)?,
+            "created":r.get::<i64>(3)?,"expires":r.get::<i64>(4)?,"uploadOnly":r.get::<bool>(5)?,"readingOnly":r.get::<bool>(6)?
         })))?.collect()
     })?;
     Ok(Json(tokens))
@@ -125,7 +125,7 @@ pub async fn list(State(s): State<App>, user: User) -> Result<Json<Vec<Value>>> 
 pub async fn revoke(State(s): State<App>, user: User, Path(id): Path<String>) -> Result<Status> {
     let removed = s.db.run(|c| {
         c.execute(
-            "DELETE FROM tokens WHERE id=? AND owner=?",
+            "DELETE FROM tokens WHERE id=$1 AND owner=$2",
             params![id, user.sub],
         )
     })?;
@@ -164,7 +164,7 @@ mod tests {
     }
     #[tokio::test]
     async fn scope_isolation_expiry_and_revocation() {
-        let s = crate::service(true, ":memory:").unwrap();
+        let s = crate::service(true, "fresh").unwrap();
         let issue_for = async |write| {
             issue(
                 State(s.clone()),
@@ -246,7 +246,7 @@ mod tests {
             call(s.clone(), r, "GET", "/api/board", Value::Null).await,
             Status::UNAUTHORIZED
         );
-        s.db.run(|c| c.execute("UPDATE tokens SET expires=0", []))
+        s.db.run(|c| c.execute("UPDATE tokens SET expires=0", crate::pg::params![]))
             .unwrap();
         assert_eq!(
             call(s, w, "GET", "/api/board", Value::Null).await,

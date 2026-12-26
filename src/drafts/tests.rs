@@ -67,7 +67,7 @@ async fn token(s: &App, scope: &str) -> Value {
 
 #[tokio::test]
 async fn shortcuts_can_only_upload_and_identical_retries_are_safe() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let issued = token(&s, "upload").await;
     let key = issued["token"].as_str().unwrap();
     let raw = photo();
@@ -135,9 +135,11 @@ async fn shortcuts_can_only_upload_and_identical_retries_are_safe() {
     assert_eq!(inventory["history"][0]["pages"], 1);
     let sealed: Vec<u8> =
         s.db.run(|c| {
-            c.query_row("SELECT sealed FROM draft_blobs WHERE page=0", [], |r| {
-                r.get(0)
-            })
+            c.query_row(
+                "SELECT sealed FROM draft_blobs WHERE page=0",
+                crate::pg::params![],
+                |r| r.get(0),
+            )
         })
         .unwrap();
     assert_ne!(sealed, raw);
@@ -206,8 +208,8 @@ async fn shortcuts_can_only_upload_and_identical_retries_are_safe() {
     let count: i64 =
         s.db.run(|c| {
             c.query_row(
-                "SELECT COUNT(*) FROM draft_blobs WHERE draft=?",
-                [id],
+                "SELECT COUNT(*) FROM draft_blobs WHERE draft=$1",
+                crate::pg::params![id],
                 |r| r.get(0),
             )
         })
@@ -224,7 +226,7 @@ async fn original_access(s: &App, id: &str, owner: &str) -> Status {
 
 #[tokio::test]
 async fn rejects_malformed_inputs_without_leaving_orphans() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     for (bytes, want) in [
         (b"path.svg".to_vec(), Status::UNSUPPORTED_MEDIA_TYPE),
         (b"%PDF-1.3 broken".to_vec(), Status::UNPROCESSABLE_ENTITY),
@@ -296,7 +298,7 @@ fn padded_pdf(count: usize, padding: usize) -> Vec<u8> {
 
 #[tokio::test]
 async fn pdf_renders_each_page_and_limits_count() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let send = |count| request(&s, "POST", "/api/drafts", "", "application/pdf", pdf(count));
     assert_eq!(send(51).await.0, Status::UNPROCESSABLE_ENTITY);
     let (status, receipt) = send(2).await;
@@ -311,7 +313,7 @@ async fn pdf_renders_each_page_and_limits_count() {
 
 #[tokio::test]
 async fn multi_piece_originals_and_legacy_files_download_unchanged() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let raw = padded_pdf(1, 2 * upload::CHUNK);
     let (status, body) = request(
         &s,
@@ -331,8 +333,8 @@ async fn multi_piece_originals_and_legacy_files_download_unchanged() {
     let parts: u32 =
         s.db.run(|c| {
             c.query_row(
-                "SELECT COUNT(*) FROM draft_blobs WHERE draft=? AND page=0",
-                [id],
+                "SELECT COUNT(*) FROM draft_blobs WHERE draft=$1 AND page=0",
+                crate::pg::params![id],
                 |r| r.get(0),
             )
         })
@@ -356,8 +358,8 @@ async fn multi_piece_originals_and_legacy_files_download_unchanged() {
     let wrong = store::encrypt(&s, owner, id, 0, 2, &raw[..upload::CHUNK]).unwrap();
     s.db.run(|c| {
         c.execute(
-            "UPDATE draft_blobs SET sealed=? WHERE draft=? AND page=0 AND part=1",
-            rusqlite::params![wrong, id],
+            "UPDATE draft_blobs SET sealed=$1 WHERE draft=$2 AND page=0 AND part=1",
+            crate::pg::params![wrong, id],
         )
     })
     .unwrap();
@@ -368,12 +370,12 @@ async fn multi_piece_originals_and_legacy_files_download_unchanged() {
     let legacy = store::encrypt(&s, owner, id, 0, 0, &raw).unwrap();
     s.db.run(|c| {
         c.execute(
-            "DELETE FROM draft_blobs WHERE draft=? AND page=0 AND part>0",
-            [id],
+            "DELETE FROM draft_blobs WHERE draft=$1 AND page=0 AND part>0",
+            crate::pg::params![id],
         )?;
         c.execute(
-            "UPDATE draft_blobs SET sealed=? WHERE draft=? AND page=0",
-            rusqlite::params![legacy, id],
+            "UPDATE draft_blobs SET sealed=$1 WHERE draft=$2 AND page=0",
+            crate::pg::params![legacy, id],
         )
     })
     .unwrap();
@@ -382,7 +384,7 @@ async fn multi_piece_originals_and_legacy_files_download_unchanged() {
 
 #[tokio::test]
 async fn aborted_bodies_and_over_limit_reports_leave_nothing() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let mut first = vec![0; upload::CHUNK];
     first[..5].copy_from_slice(b"%PDF-");
     let chunks = tokio_stream::iter([
@@ -404,11 +406,11 @@ async fn aborted_bodies_and_over_limit_reports_leave_nothing() {
         upload::receive(&s, "local-test", req).await.err(),
         Some(Status::PAYLOAD_TOO_LARGE)
     );
-    let count: i32 =
+    let count: i64 =
         s.db.run(|c| {
             c.query_row(
                 "SELECT (SELECT COUNT(*) FROM drafts) + (SELECT COUNT(*) FROM draft_blobs)",
-                [],
+                crate::pg::params![],
                 |r| r.get(0),
             )
         })
@@ -418,7 +420,7 @@ async fn aborted_bodies_and_over_limit_reports_leave_nothing() {
 
 #[tokio::test]
 async fn two_full_documents_fit_the_day_and_overflow_rolls_back() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let owner = "local-test";
     let jpeg = media::encode(&image::RgbImage::new(4, 4)).unwrap();
     for (i, count) in [50, 50, 1].into_iter().enumerate() {

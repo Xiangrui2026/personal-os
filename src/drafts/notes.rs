@@ -1,10 +1,10 @@
 use super::{App, Period, Result, Status, User, store};
+use crate::pg::{Connection, OptionalExtension, params};
 use axum::{
     Json,
     extract::{Path, State},
 };
 use chrono::NaiveDate;
-use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -31,10 +31,10 @@ pub(super) async fn update(
         return Err(Status::PAYLOAD_TOO_LARGE);
     }
     let status=s.db.run(|c|{
-    let tx=c.unchecked_transaction()?;
-    let day:Option<String>=tx.query_row("SELECT day FROM drafts WHERE id=? AND owner=?",params![id,user.sub],|r|r.get(0)).optional()?;
+    let tx=c.write()?;
+    let day:Option<String>=tx.query_row("SELECT day FROM drafts WHERE id=$1 AND owner=$2",params![id,user.sub],|r|r.get(0)).optional()?;
     let Some(day)=day else{return Ok(Status::NOT_FOUND)};
-    let updated=tx.execute("UPDATE draft_pages SET version=version+1,markdown=?,error=NULL WHERE draft=? AND page=? AND version=?",
+    let updated=tx.execute("UPDATE draft_pages SET version=version+1,markdown=$1,error=NULL WHERE draft=$2 AND page=$3 AND version=$4",
         params![markdown,id,page,edit.version])?;
     if updated==0{return Ok(Status::CONFLICT);}
     store::mark(&tx,&user.sub,&day)?;
@@ -50,7 +50,7 @@ pub(super) async fn update(
 pub(crate) fn revision(s: &App, owner: &str, day: NaiveDate) -> Result<Option<i64>> {
     s.db.run(|c| {
         c.query_row(
-            "SELECT revision FROM draft_changes WHERE owner=? AND day=?",
+            "SELECT revision FROM draft_changes WHERE owner=$1 AND day=$2",
             params![owner, day.to_string()],
             |r| r.get(0),
         )
@@ -64,12 +64,12 @@ pub(crate) fn acknowledge(
     owner: &str,
     day: NaiveDate,
     rev: Option<i64>,
-) -> rusqlite::Result<()> {
+) -> crate::pg::Result<()> {
     if let Some(rev) = rev {
         c.execute(
-            "UPDATE draft_changes SET pending=0 WHERE owner=?1 AND day=?2 AND revision=?3
+            "UPDATE draft_changes SET pending=0 WHERE owner=$1 AND day=$2 AND revision=$3
           AND NOT EXISTS (SELECT 1 FROM draft_pages p JOIN drafts d ON p.draft=d.id
-          WHERE d.owner=?1 AND d.day=?2 AND p.markdown IS NULL AND p.error IS NULL)",
+          WHERE d.owner=$1 AND d.day=$2 AND p.markdown IS NULL AND p.error IS NULL)",
             params![owner, day.to_string(), rev],
         )?;
     }
@@ -78,7 +78,7 @@ pub(crate) fn acknowledge(
 
 pub(crate) fn dirty_days(s: &App, owner: &str, through: NaiveDate) -> Result<Vec<NaiveDate>> {
     let days:Vec<String>=s.db.run(|c|{
-       let mut stmt=c.prepare("SELECT day FROM draft_changes WHERE owner=? AND pending=1 AND day<=? ORDER BY day DESC LIMIT 5")?;
+       let mut stmt=c.prepare("SELECT day FROM draft_changes WHERE owner=$1 AND pending=1 AND day<=$2 ORDER BY day DESC LIMIT 5")?;
        stmt.query_map(params![owner,through.to_string()],|r|r.get(0))?.collect()
     })?;
     days.into_iter()
@@ -107,9 +107,9 @@ pub(crate) fn append_material(s: &App, owner: &str, p: &Period, text: &mut Strin
     let ok = s.db.run(|c| {
         let mut stmt=c.prepare(
             "SELECT d.day,p.page,p.markdown,p.error FROM draft_pages p JOIN drafts d ON d.id=p.draft
-            WHERE d.owner=? AND d.day>=? AND d.day<=? ORDER BY d.day,d.created,d.id,p.page")?;
-        let mut rows = stmt.query(params![owner, p.start.to_string(), p.end.to_string()])?;
-        while let Some(row) = rows.next()? {
+            WHERE d.owner=$1 AND d.day>=$2 AND d.day<=$3 ORDER BY d.day,d.created,d.id,p.page")?;
+        let rows = stmt.query(params![owner, p.start.to_string(), p.end.to_string()])?;
+        for row in rows {
             let day: String = row.get(0)?;
             let n: u32 = row.get(1)?;
             let md: Option<String> = row.get(2)?;
@@ -138,14 +138,12 @@ pub(crate) fn summary(s: &App, owner: &str, day: NaiveDate) -> Result<Value> {
     s.db.run(|c| {
         c.query_row(
             "SELECT COUNT(*),COUNT(CASE WHEN p.markdown IS NULL AND p.error IS NULL THEN 1 END),
-         COUNT(p.error),EXISTS(SELECT 1 FROM draft_changes WHERE owner=?1 AND day=?2 AND pending=1)
-         FROM draft_pages p JOIN drafts d ON d.id=p.draft WHERE d.owner=?1 AND d.day=?2",
+         COUNT(p.error),EXISTS(SELECT 1 FROM draft_changes WHERE owner=$1 AND day=$2 AND pending=1)
+         FROM draft_pages p JOIN drafts d ON d.id=p.draft WHERE d.owner=$1 AND d.day=$2",
             params![owner, day.to_string()],
             |r| {
-                Ok(
-                    json!({"pages":r.get::<_,u32>(0)?,"pending":r.get::<_,u32>(1)?,
-             "failed":r.get::<_,u32>(2)?,"changed":r.get::<_,bool>(3)?}),
-                )
+                Ok(json!({"pages":r.get::<u32>(0)?,"pending":r.get::<u32>(1)?,
+             "failed":r.get::<u32>(2)?,"changed":r.get::<bool>(3)?}))
             },
         )
     })

@@ -69,7 +69,7 @@ fn annotated_pdf() -> Vec<u8> {
 }
 #[tokio::test]
 async fn scoped_inbox_is_private_deduplicated_and_separate_from_drafts() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let entry = json!({"title":"A paper","kind":"paper","sourceKey":"zotero:ABCD1234"});
     let item = api(&s, "POST", "/api/library", entry.clone()).await;
     let id = item["id"].as_str().unwrap();
@@ -146,8 +146,13 @@ async fn scoped_inbox_is_private_deduplicated_and_separate_from_drafts() {
         id
     );
     assert_eq!(
-        s.db.run(|c| c.query_row("SELECT count(*) FROM drafts", [], |r| r.get::<_, i64>(0)))
-            .unwrap(),
+        s.db.run(
+            |c| c.query_row("SELECT count(*) FROM drafts", crate::pg::params![], |r| r
+                .get::<i64>(
+                0
+            ))
+        )
+        .unwrap(),
         0
     );
     let book = api(
@@ -194,7 +199,7 @@ async fn scoped_inbox_is_private_deduplicated_and_separate_from_drafts() {
 
 #[tokio::test]
 async fn translation_and_note_merge_are_streamed_and_incomplete_pages_never_replace_good_text() {
-    let mut s = crate::service(true, ":memory:").unwrap();
+    let mut s = crate::service(true, "fresh").unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     Arc::get_mut(&mut s).unwrap().test_api = Some(url.parse().unwrap());
@@ -281,14 +286,14 @@ async fn translation_and_note_merge_are_streamed_and_incomplete_pages_never_repl
 }
 #[tokio::test]
 async fn facets_and_multi_field_queries_include_both_abstracts_and_ai_notes() {
-    let s = crate::service(true, ":memory:").unwrap();
+    let s = crate::service(true, "fresh").unwrap();
     let item=api(&s,"POST","/api/library",json!({"title":"热分析","kind":"paper","tags":["Chemistry","chemistry"," 量热 "],"categories":["物理化学"],"abstractEn":"Differential calorimetry","abstractZh":"探究比热容"})).await;
     let id = item["id"].as_str().unwrap();
     assert_eq!(item["tags"], json!(["Chemistry", "量热"]));
     s.db.run(|c| {
         c.execute(
-            "UPDATE library SET summary='研究结果',merged='个人批注' WHERE id=?",
-            [id],
+            "UPDATE library SET summary='研究结果',merged='个人批注' WHERE id=$1",
+            crate::pg::params![id],
         )
     })
     .unwrap();

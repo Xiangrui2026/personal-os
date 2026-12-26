@@ -210,7 +210,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let worker = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-        let mut s = crate::service(true, ":memory:").unwrap();
+        let mut s = crate::service(true, "fresh").unwrap();
         Arc::get_mut(&mut s).unwrap().test_api = Some(format!("http://{addr}").parse().unwrap());
         let user = |id: &str| User {
             sub: id.into(),

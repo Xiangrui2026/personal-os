@@ -1,3 +1,4 @@
+use crate::pg::{OptionalExtension, params};
 use crate::secrets::{seal, unseal};
 use crate::{App, Status};
 use axum::{
@@ -7,7 +8,6 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -271,10 +271,10 @@ pub async fn devices(
 ) -> Result<Json<Vec<Value>>, Status> {
     let current = digest(&cookie(&h, SID));
     Ok(Json(s.db.run(|c|{
-        let mut q=c.prepare("SELECT g.id,g.issued,s.expires,s.id=? FROM mobile_grants g JOIN sessions s ON s.id=g.session_key WHERE owner=? AND s.expires>? ORDER BY g.issued DESC")?;
+        let mut q=c.prepare("SELECT g.id,g.issued,s.expires,s.id=$1 FROM mobile_grants g JOIN sessions s ON s.id=g.session_key WHERE owner=$2 AND s.expires>$3 ORDER BY g.issued DESC")?;
         q.query_map(params![current,user.sub,now()], |row|Ok(json!({
-            "id":row.get::<_,String>(0)?, "created":row.get::<_,i64>(1)?*1000,
-            "expires":row.get::<_,i64>(2)?*1000, "current":row.get::<_,bool>(3)?
+            "id":row.get::<String>(0)?, "created":row.get::<i64>(1)?*1000,
+            "expires":row.get::<i64>(2)?*1000, "current":row.get::<bool>(3)?
         })))?.collect()
     })?))
 }
@@ -284,7 +284,7 @@ pub async fn revoke_device(
     user: User,
     Path(id): Path<String>,
 ) -> Result<Status, Status> {
-    let n=s.db.run(|c|c.execute("DELETE FROM sessions WHERE id=(SELECT session_key FROM mobile_grants WHERE id=? AND owner=?)",params![id,user.sub]))?;
+    let n=s.db.run(|c|c.execute("DELETE FROM sessions WHERE id=(SELECT session_key FROM mobile_grants WHERE id=$1 AND owner=$2)",params![id,user.sub]))?;
     if n == 0 {
         Err(Status::NOT_FOUND)
     } else {
@@ -298,7 +298,7 @@ fn digest(id: &str) -> String {
 fn forget(s: &App, id: &str) -> Result<(), Status> {
     s.db.run(|c| {
         c.execute(
-            "DELETE FROM sessions WHERE id=? OR expires<=?",
+            "DELETE FROM sessions WHERE id=$1 OR expires<=$2",
             params![digest(id), now()],
         )
     })?;
@@ -319,14 +319,14 @@ fn persist(
     let encrypted = seal(&s.master, &key, &raw)?;
     let rows = s.db.run(|c| {
         if create {
-            let tx = c.unchecked_transaction()?;
+            let tx = c.write()?;
             let n = tx.execute(
-                "INSERT INTO sessions VALUES(?,?,?)",
+                "INSERT INTO sessions VALUES($1,$2,$3)",
                 params![key, session.until, encrypted],
             )?;
             if let Some(issued) = device {
                 tx.execute(
-                    "INSERT INTO mobile_grants VALUES(?,?,?,?)",
+                    "INSERT INTO mobile_grants VALUES($1,$2,$3,$4)",
                     params![random(), session.user.sub, key, issued],
                 )?;
             }
@@ -334,7 +334,7 @@ fn persist(
             Ok(n)
         } else {
             c.execute(
-                "UPDATE sessions SET expires=?,sealed=? WHERE id=?",
+                "UPDATE sessions SET expires=$1,sealed=$2 WHERE id=$3",
                 params![session.until, encrypted, key],
             )
         }
@@ -345,6 +345,12 @@ fn persist(
         Err(Status::UNAUTHORIZED)
     }
 }
+pub(crate) fn verify_session(s: &App, key: &str, bytes: Vec<u8>) -> Result<(), Status> {
+    let raw = unseal(&s.master, key, bytes)?;
+    let _: Session = serde_json::from_str(&raw).map_err(|_| Status::INTERNAL_SERVER_ERROR)?;
+    Ok(())
+}
+
 fn restore(s: &App, id: &str) -> Result<Session, Status> {
     if id.is_empty() {
         return Err(Status::UNAUTHORIZED);
@@ -353,9 +359,9 @@ fn restore(s: &App, id: &str) -> Result<Session, Status> {
     let data =
         s.db.run(|c| {
             c.query_row(
-                "SELECT sealed FROM sessions WHERE id=? AND expires>?",
+                "SELECT sealed FROM sessions WHERE id=$1 AND expires>$2",
                 params![key, now()],
-                |r| r.get::<_, Vec<u8>>(0),
+                |r| r.get::<Vec<u8>>(0),
             )
             .optional()
         })?
@@ -440,7 +446,7 @@ mod tests {
 
     #[tokio::test]
     async fn login_remembers_only_local_sections_without_changing_the_iam_callback() {
-        let app = crate::service(true, ":memory:").unwrap();
+        let app = crate::service(true, "fresh").unwrap();
         for (page, expected) in [
             ("drafts", "/#drafts"),
             ("library", "/#library"),
@@ -480,7 +486,7 @@ mod tests {
     }
     #[tokio::test]
     async fn android_grants_require_interactive_auth_and_first_party_consent() {
-        let app = crate::service(true, ":memory:").unwrap();
+        let app = crate::service(true, "fresh").unwrap();
         for (ua, device, site, want) in [
             ("WebView PersonalOS-Android", "android", "same-origin", true),
             ("WebView PersonalOS-Android", "", "same-origin", false),
@@ -521,8 +527,8 @@ mod tests {
 
     #[tokio::test]
     async fn mobile_login_survives_restart_then_expires_or_is_revoked_only_by_owner() {
-        let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));
-        let path = file.to_str().unwrap();
+        let schema = format!("test_{:032x}", rand::random::<u128>());
+        let path = schema.as_str();
         let app = crate::service(true, path).unwrap();
         let alice = User {
             sub: "alice".into(),
@@ -614,12 +620,11 @@ mod tests {
                 .is_empty()
         );
         drop(app);
-        std::fs::remove_file(file).unwrap();
     }
     #[tokio::test]
     async fn repeated_board_saves_keep_cookie_identity_and_reject_stale_accounts() {
         use axum::body::to_bytes;
-        let mut app = crate::service(true, ":memory:").unwrap();
+        let mut app = crate::service(true, "fresh").unwrap();
         std::sync::Arc::get_mut(&mut app).unwrap().demo = false;
         let id = random();
         let session = Session {
@@ -672,8 +677,8 @@ mod tests {
 
     #[tokio::test]
     async fn trusted_sessions_survive_restart_and_logout_revokes() {
-        let file = std::env::temp_dir().join(format!("os-{}.sqlite", random()));
-        let path = file.to_str().unwrap();
+        let schema = format!("test_{:032x}", rand::random::<u128>());
+        let path = schema.as_str();
         let app = crate::service(true, path).unwrap();
         let user = User {
             sub: "alice".into(),
@@ -691,13 +696,21 @@ mod tests {
         let app = crate::service(true, path).unwrap();
         assert!(restore(&app, &id).unwrap().until > now() + 4 * 86400);
         assert!(restore(&app, &random()).is_err());
-        let data = std::fs::read(&file).unwrap();
+        let data: Vec<u8> = app
+            .db
+            .run(|c| {
+                c.query_row(
+                    "SELECT sealed FROM sessions LIMIT 1",
+                    crate::pg::params![],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
         let raw = String::from_utf8_lossy(&data);
         assert!(!raw.contains("sample-refresh-secret") && !raw.contains(&id));
         forget(&app, &id).unwrap();
         assert!(restore(&app, &id).is_err());
         assert_eq!(store(&app, &id, &session, false), Err(Status::UNAUTHORIZED));
         drop(app);
-        std::fs::remove_file(file).unwrap();
     }
 }

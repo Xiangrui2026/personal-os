@@ -1,7 +1,13 @@
 mod profiles;
+pub(crate) fn verify_profiles(s: &App, owner: &str) -> Result<()> {
+    credentials(s, owner)?;
+    profiles::public(s, owner)?;
+    Ok(())
+}
 pub use profiles::Feature;
 pub mod recommend;
 pub mod stream;
+use crate::pg::{OptionalExtension, params};
 use crate::secrets::{seal, unseal};
 use crate::{
     App, Status,
@@ -13,7 +19,6 @@ use axum::{Json, extract::State, http::HeaderMap, response::Response};
 use chrono::NaiveDate;
 use multi_llm_lib::{Event, Fallback, Input, Kind, Model, Options, Thinking, Unsupported};
 use reqwest::Client;
-use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -62,8 +67,8 @@ pub struct Update {
 pub fn credentials(s: &App, id: &str) -> Result<(Config, String)> {
     let row: Option<(String, Vec<u8>)> = s.db.run(|c| {
         c.query_row(
-            "SELECT config,sealed FROM config WHERE owner=?",
-            [id],
+            "SELECT config,sealed FROM config WHERE owner=$1",
+            crate::pg::params![id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
@@ -88,10 +93,13 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
     let id = &user.sub;
     if u.remove {
         s.db.run(|c| {
-            let tx = c.unchecked_transaction()?;
-            tx.execute("DELETE FROM config WHERE owner=?", [id])?;
-            tx.execute("DELETE FROM ai_profiles WHERE owner=?", [id])?;
-            tx.execute("DELETE FROM cache WHERE owner=?", [id])?;
+            let tx = c.write()?;
+            tx.execute("DELETE FROM config WHERE owner=$1", crate::pg::params![id])?;
+            tx.execute(
+                "DELETE FROM ai_profiles WHERE owner=$1",
+                crate::pg::params![id],
+            )?;
+            tx.execute("DELETE FROM cache WHERE owner=$1", crate::pg::params![id])?;
             tx.commit()
         })?;
         return Ok(Status::NO_CONTENT);
@@ -126,20 +134,20 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
     let enc = seal(&s.master, id, &key)?;
     let value = serde_json::to_string(&cfg).map_err(|_| BAD)?;
     s.db.run(|c| {
-        let tx = c.unchecked_transaction()?;
+        let tx = c.write()?;
         tx.execute(
-            "INSERT OR REPLACE INTO config VALUES(?,?,?)",
+            "INSERT INTO config VALUES($1,$2,$3) ON CONFLICT(owner) DO UPDATE SET config=excluded.config, sealed=excluded.sealed",
             params![id, value, enc],
         )?;
         if let Some(data) = profiles {
             tx.execute(
-                "INSERT OR REPLACE INTO ai_profiles VALUES(?,?)",
+                "INSERT INTO ai_profiles VALUES($1,$2) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed",
                 params![id, data],
             )?;
         }
-        tx.execute("DELETE FROM cache WHERE owner=?", [id])?;
+        tx.execute("DELETE FROM cache WHERE owner=$1", crate::pg::params![id])?;
         if !old.auto_review || !cfg.auto_review {
-            tx.execute("DELETE FROM checkpoint WHERE owner=?", [id])?;
+            tx.execute("DELETE FROM checkpoint WHERE owner=$1", crate::pg::params![id])?;
         }
         tx.commit()
     })?;
@@ -318,7 +326,7 @@ pub struct Sort {
 fn cached(s: &App, id: &str, kind: &str, sig: &str) -> Result<Option<String>> {
     s.db.run(|c| {
         c.query_row(
-            "SELECT value FROM cache WHERE owner=? AND kind=? AND signature=?",
+            "SELECT value FROM cache WHERE owner=$1 AND kind=$2 AND signature=$3",
             params![id, kind, sig],
             |r| r.get(0),
         )
@@ -329,7 +337,7 @@ fn cached(s: &App, id: &str, kind: &str, sig: &str) -> Result<Option<String>> {
 fn remember(s: &App, id: &str, kind: &str, sig: &str, out: &Value) -> Result<()> {
     s.db.run(|c| {
         c.execute(
-            "INSERT OR REPLACE INTO cache VALUES(?,?,?,?)",
+            "INSERT INTO cache VALUES($1,$2,$3,$4) ON CONFLICT(owner,kind) DO UPDATE SET signature=excluded.signature,value=excluded.value",
             params![id, kind, sig, out.to_string()],
         )
     })?;

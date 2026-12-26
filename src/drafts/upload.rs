@@ -35,11 +35,11 @@ pub(super) struct Document {
 }
 
 fn temporary(s: &App) -> Result<File> {
-    // Production has a read-only root and a writable database directory.
-    let dir =
-        s.db.run(|c| Ok(c.path().map(PathBuf::from)))?
-            .and_then(|p| p.parent().map(PathBuf::from))
-            .unwrap_or_else(std::env::temp_dir);
+    let dir = if s.demo {
+        std::env::temp_dir()
+    } else {
+        PathBuf::from("/data")
+    };
     let path = dir.join(format!(".upload-{:032x}", rand::random::<u128>()));
     let mut options = OpenOptions::new();
     options.create_new(true).read(true).write(true);

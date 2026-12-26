@@ -42,3 +42,9 @@ cargo run --locked -- --demo
 ```
 
 演示模式仅限调试构建，使用独立的本地数据。请使用虚构内容。正式环境强制 IAM 登录。
+
+## 业务数据库
+
+服务端使用 PostgreSQL 17，连接由受限环境文件中的 `OS_DATABASE_URL` 提供。启动时核对库名、应用、表结构版本和迁移验证标记。请参阅[数据库部署、备份与恢复](deploy/postgres.md)。
+
+本地调试和自动化测试先设置 `TEST_DATABASE_URL`，使用独立 PostgreSQL 测试库和有权创建 schema 的测试账号。调试程序可通过 `TEST_SCHEMA` 指定以 `test_` 开头的隔离空间来跨重启复用数据。回归测试不使用生产凭据。

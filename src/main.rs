@@ -4,9 +4,11 @@ mod db;
 mod drafts;
 mod library;
 mod model;
+mod pg;
 mod review;
 mod secrets;
 mod tokens;
+mod verification;
 use axum::{
     Router,
     extract::DefaultBodyLimit,
@@ -42,7 +44,7 @@ fn bucket(id: &str) -> usize {
 }
 fn service(demo: bool, path: &str) -> anyhow::Result<App> {
     let (origin, secret, master) = if demo && cfg!(debug_assertions) {
-        let master = if path == ":memory:" {
+        let master = if path == "fresh" {
             rand::random()
         } else {
             let key_file = "target/demo.key";
@@ -99,7 +101,7 @@ async fn security(mut r: axum::response::Response) -> axum::response::Response {
 }
 fn router(s: App) -> Router {
     Router::new()
-        .route("/healthz", get(|| async { "ok" }))
+        .route("/healthz", get(verification::health))
         .route("/login", get(auth::login))
         .route("/callback", get(auth::callback))
         .route("/api/tokens", get(tokens::list).post(tokens::issue))
@@ -157,13 +159,23 @@ async fn serve() -> anyhow::Result<()> {
         return Ok(());
     }
     let demo = cfg!(debug_assertions) && arg == "--demo";
-    anyhow::ensure!(demo || arg.is_empty(), "unsupported argument");
+    anyhow::ensure!(
+        demo || arg.is_empty() || arg == "--verify-storage",
+        "unsupported argument"
+    );
+    let demo_schema = env::var("TEST_SCHEMA").unwrap_or_else(|_| "test_demo".into());
     let (path, bind) = if demo {
-        ("target/demo.sqlite", "127.0.0.1:8065")
+        (demo_schema.as_str(), "127.0.0.1:8065")
     } else {
-        ("/data/os.sqlite", "0.0.0.0:8065")
+        ("production", "0.0.0.0:8065")
     };
     let s = service(demo, path)?;
+    if arg == "--verify-storage" {
+        return verification::verify(&s)
+            .map_err(|_| anyhow::anyhow!("Stored data verification failed"));
+    }
+    s.db.run(|c|c.execute("UPDATE library SET state=CASE WHEN auto_merge THEN 'pending' ELSE 'failed' END WHERE state='running'",&[]))
+        .map_err(|_|anyhow::anyhow!("Failed to recover library jobs"))?;
     let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("Personal OS listening on {bind}");
     tokio::spawn(library::schedule(s.clone()));
@@ -180,7 +192,7 @@ mod tests {
     use tower::ServiceExt;
     #[tokio::test]
     async fn protected() {
-        let s = service(true, ":memory:").unwrap();
+        let s = service(true, "fresh").unwrap();
         let mut service = Arc::try_unwrap(s).ok().unwrap();
         service.demo = false;
         let app = router(Arc::new(service));

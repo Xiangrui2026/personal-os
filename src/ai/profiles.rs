@@ -52,9 +52,11 @@ fn context(owner: &str) -> String {
 }
 fn load(s: &App, id: &str) -> Result<Routing> {
     let bytes: Option<Vec<u8>> = s.db.run(|c| {
-        c.query_row("SELECT sealed FROM ai_profiles WHERE owner=?", [id], |r| {
-            r.get(0)
-        })
+        c.query_row(
+            "SELECT sealed FROM ai_profiles WHERE owner=$1",
+            crate::pg::params![id],
+            |r| r.get(0),
+        )
         .optional()
     })?;
     match bytes {
@@ -173,7 +175,7 @@ mod tests {
     }
     #[tokio::test]
     async fn routes_isolate_accounts_preserve_legacy_updates_and_never_export_keys() {
-        let s = crate::service(true, ":memory:").unwrap();
+        let s = crate::service(true, "fresh").unwrap();
         let id = "12345678123456781234567812345678";
         let mut form = json!({"config":Config::default(),"key":"default-key","remove":false,
           "models":{"profiles":[{"id":id,"label":"阅读","thinking":"medium","model":"long","provider":"openai","base":"","key":"extra-key"}],

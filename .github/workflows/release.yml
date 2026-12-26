@@ -2,7 +2,7 @@ name: Web and server
 on:
   push:
     branches: [main]
-    paths: ['checks/draft_pdf.py', 'cli/**', 'src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
+    paths: ['postgres/**', 'checks/draft_pdf.py', 'cli/**', 'src/**', 'Cargo.*', 'web/**', 'deploy/**', '.github/workflows/release.yml']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -11,6 +11,15 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:disposable-ci@127.0.0.1/postgres
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 4s --health-timeout 3s --health-retries 12
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -26,6 +35,8 @@ jobs:
           cargo +1.98.0 fmt --check
           cargo +1.98.0 clippy --all-targets --locked -- -D warnings
           cargo +1.98.0 test --locked
+          python3 -m pip install "psycopg[binary]>=3.2,<4"
+          python3 deploy/test_migration.py
           cargo +1.98.0 build --locked
           python3 -m unittest discover -s cli -v
       - working-directory: web
@@ -80,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin main --no-tags
-          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- src Cargo.toml Cargo.lock web deploy .github/workflows/release.yml; then
+          if ! git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- src postgres Cargo.toml Cargo.lock web deploy .github/workflows/release.yml; then
             echo 'A newer server or web revision supersedes this build'
             exit 0
           fi
@@ -88,10 +99,11 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           chmod 555 package/personal-os
           echo "$GITHUB_SHA" > package/revision
+          echo postgres-v1 > package/storage
           test -s package/web/dist/index.html
           export GIT_INDEX_FILE="$RUNNER_TEMP/release.index"
           git read-tree --empty
-          git --work-tree="$PWD/package" add -f -- personal-os web/dist revision
+          git --work-tree="$PWD/package" add -f -- personal-os web/dist revision storage
           parent=()
           if git ls-remote --exit-code origin refs/heads/production; then
             git fetch origin production --depth=1

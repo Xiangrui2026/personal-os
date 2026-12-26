@@ -91,6 +91,15 @@ jobs:
           path: demo.tar.gz
           retention-days: 1
   exercise:
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:disposable-ci@127.0.0.1/postgres
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-ci
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 4s --health-timeout 3s --health-retries 12
     needs: [app, demo]
     strategy:
       fail-fast: false

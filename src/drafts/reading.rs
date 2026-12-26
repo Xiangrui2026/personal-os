@@ -3,8 +3,8 @@ use super::{
     App, IntoResponse, Path, Request, Response, Result, State, Status, User, header, media, store,
     today,
 };
+use crate::pg::{OptionalExtension, params};
 use chrono::Utc;
-use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio_stream::StreamExt;
@@ -26,9 +26,9 @@ pub(crate) async fn upload(s: &App, owner: &str, item: &str, req: Request) -> Re
     }
     if s.db.run(|c| {
         c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM reading_files WHERE item=? AND digest=?)",
+            "SELECT EXISTS(SELECT 1 FROM reading_files WHERE item=$1 AND digest=$2)",
             params![item, doc.digest],
-            |r| r.get::<_, bool>(0),
+            |r| r.get::<bool>(0),
         )
     })? {
         return Ok(false);
@@ -48,17 +48,17 @@ fn insert(s: &App, owner: &str, item: &str, mut doc: super::upload::Document) ->
         (doc.id.clone(), doc.pages, doc.digest, doc.size, doc.stored);
     let pieces = doc.pieces()?;
     let ok=s.db.run(|c|{
-        let tx=c.unchecked_transaction()?;
-        let available=tx.query_row("SELECT coalesce(sum(stored),0)+?1<=2147483648 AND
-            coalesce(sum(CASE WHEN l.owner=?2 THEN stored ELSE 0 END),0)+?1<=1073741824 AND
-            coalesce(sum(CASE WHEN l.owner=?2 AND f.day=?3 THEN pages ELSE 0 END),0)+?4<=100
-            FROM reading_files f JOIN library l ON l.id=f.item",params![stored,owner,day,pages],|r|r.get::<_,bool>(0))?;
+        let tx=c.write()?;
+        let available=tx.query_row("SELECT coalesce(sum(stored),0)::bigint+$1<=2147483648 AND
+            coalesce(sum(CASE WHEN l.owner=$2 THEN stored ELSE 0 END),0)::bigint+$1<=1073741824 AND
+            coalesce(sum(CASE WHEN l.owner=$2 AND f.day=$3 THEN pages ELSE 0 END),0)::bigint+$4<=100
+            FROM reading_files f JOIN library l ON l.id=f.item",params![stored,owner,day,pages],|r|r.get::<bool>(0))?;
         if !available{return Ok(false)}
-        tx.execute("INSERT INTO reading_files(id,item,digest,size,stored,pages,created,day) VALUES(?,?,?,?,?,?,?,?)",params![id,item,digest,size as i64,stored,pages,at,day])?;
+        tx.execute("INSERT INTO reading_files(id,item,digest,size,stored,pages,created,day) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",params![id,item,digest,size as i64,stored,pages,at,day])?;
         {
-            let mut write=tx.prepare("INSERT INTO reading_blobs(file,page,part,sealed) VALUES(?,?,?,?)")?;
+            let mut write=tx.prepare("INSERT INTO reading_blobs(file,page,part,sealed) VALUES($1,$2,$3,$4)")?;
             for piece in pieces{
-                let (page,part,bytes)=piece.map_err(|e|rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                let (page,part,bytes)=piece.map_err(|e|anyhow::anyhow!("e: {:?}",e))?;
                 write.execute(params![id,page,part,bytes])?;
             }
         }
@@ -66,7 +66,7 @@ fn insert(s: &App, owner: &str, item: &str, mut doc: super::upload::Document) ->
             if note.trim().is_empty(){continue}
             let page=(index+1) as i64;
             let fingerprint=format!("{:x}",Sha256::digest(format!("pdf:{page}:{note}")));
-            tx.execute("INSERT OR IGNORE INTO reading_notes(id,item,kind,page,body,created,day,fingerprint) VALUES(?,?,'annotation',?,?,?,?,?)",params![format!("{:032x}",rand::random::<u128>()),item,page,note,at,day,fingerprint])?;
+            tx.execute("INSERT INTO reading_notes(id,item,kind,page,body,created,day,fingerprint) VALUES($1,$2,'annotation',$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING",params![format!("{:032x}",rand::random::<u128>()),item,page,note,at,day,fingerprint])?;
         }
         crate::library::touch(&tx,item)?;
         tx.commit()?;
@@ -80,7 +80,7 @@ fn insert(s: &App, owner: &str, item: &str, mut doc: super::upload::Document) ->
 }
 
 pub(crate) fn page(s: &App, owner: &str, file: &str, n: u32, part: u32) -> Result<Vec<u8>> {
-    let sealed=s.db.run(|c|c.query_row("SELECT b.sealed FROM reading_blobs b JOIN reading_files f ON f.id=b.file JOIN library l ON f.item=l.id WHERE l.owner=? AND b.file=? AND page=? AND part=?",params![owner,file,n,part],|r|r.get(0)).optional())?.ok_or(Status::NOT_FOUND)?;
+    let sealed=s.db.run(|c|c.query_row("SELECT b.sealed FROM reading_blobs b JOIN reading_files f ON f.id=b.file JOIN library l ON f.item=l.id WHERE l.owner=$1 AND b.file=$2 AND page=$3 AND part=$4",params![owner,file,n,part],|r|r.get(0)).optional())?.ok_or(Status::NOT_FOUND)?;
     store::decrypt(s, owner, file, n, part, sealed)
 }
 
@@ -89,7 +89,7 @@ pub(crate) async fn original(
     user: User,
     Path((item, id)): Path<(String, String)>,
 ) -> Result<Response> {
-    let (size,digest,parts):(u32,Vec<u8>,u32)=s.db.run(|c|c.query_row("SELECT f.size,f.digest,COUNT(*) FROM reading_files f JOIN library l ON f.item=l.id JOIN reading_blobs b ON f.id=b.file WHERE l.owner=? AND f.item=? AND f.id=? AND b.page=0 GROUP BY f.id",params![user.sub,item,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional())?.ok_or(Status::NOT_FOUND)?;
+    let (size,digest,parts):(u32,Vec<u8>,u32)=s.db.run(|c|c.query_row("SELECT f.size,f.digest,COUNT(*) FROM reading_files f JOIN library l ON f.item=l.id JOIN reading_blobs b ON f.id=b.file WHERE l.owner=$1 AND f.item=$2 AND f.id=$3 AND b.page=0 GROUP BY f.id",params![user.sub,item,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional())?.ok_or(Status::NOT_FOUND)?;
     let mut hash = Sha256::new();
     let mut count = 0;
     let name = format!("attachment; filename=\"paper-{id}.pdf\"");

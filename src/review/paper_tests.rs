@@ -109,7 +109,7 @@ async fn start() -> (App, Arc<Fixture>, JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let worker = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
-    let mut s = crate::service(true, ":memory:").unwrap();
+    let mut s = crate::service(true, "fresh").unwrap();
     Arc::get_mut(&mut s).unwrap().test_api = Some(url.parse().unwrap());
     let update=serde_json::from_value(json!({"key":"test-key","remove":false,
         "config":{"provider":"openai","base":"","model":"test-text","thinking":"high","visionModel":"test-vision","autoSort":false,"autoReview":true}})).unwrap();
