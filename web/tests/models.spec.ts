@@ -32,6 +32,9 @@ test("per-task services persist without exposing keys", async ({
     const more = p.locator(".model-account");
     await more.getByLabel("服务名称").fill("长文精读");
     await more.getByLabel("默认模型").fill("large");
+    await p.getByLabel("默认服务思考强度").selectOption("off");
+    await more.getByLabel("长文精读思考强度").selectOption("medium");
+    await p.getByLabel("每日复盘思考强度").selectOption("high");
     await more.locator("input[type=password]").fill("demo-alternate");
     await p.getByLabel("逐句翻译服务").selectOption({ label: "长文精读" });
     await p.getByLabel("每日复盘模型").fill("strong");
@@ -39,12 +42,19 @@ test("per-task services persist without exposing keys", async ({
     await expect(p.getByText("设置已保存")).toBeVisible();
     const data = await (await request.get("/api/settings")).json();
     expect(JSON.stringify(data)).not.toContain("demo-");
+    expect(data.config.thinking).toBe("off");
+    expect(data.models.profiles[0].thinking).toBe("medium");
+    expect(data.models.routes.daily.thinking).toBe("high");
     expect(data.models.routes.translate.profile).toBe(
       data.models.profiles[0].id,
     );
     await p.setViewportSize({ width: 375, height: 812 });
     await p.reload();
     await expect(p.getByLabel("每日复盘模型")).toHaveValue("strong");
+    await expect(p.getByLabel("每日复盘思考强度")).toHaveValue("high");
+    await expect(
+      p.getByLabel("逐句翻译思考强度").locator("option:checked"),
+    ).toHaveText("跟随服务 · 中");
     await expect(p.getByLabel("逐句翻译服务")).toHaveValue(
       data.models.profiles[0].id,
     );

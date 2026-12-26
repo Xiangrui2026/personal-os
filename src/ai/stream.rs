@@ -28,6 +28,10 @@ async fn send(event: Value) {
     }
 }
 
+pub(super) async fn thinking(bytes: usize) {
+    send(json!({"type":"thinking","bytes":bytes})).await;
+}
+
 pub async fn stage(label: &str) {
     send(json!({"type":"stage","label":label})).await;
 }

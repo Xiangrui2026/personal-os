@@ -1,3 +1,4 @@
+import { AIProgress, phaseLabel } from "./AIProgress";
 import { useState } from "react";
 import { RefreshCw, Sparkles } from "lucide-react";
 import { aiRequest } from "./api";
@@ -17,7 +18,7 @@ export function useTaskSuggestions(waiting: Task[]) {
   const { settings, date, version, busy, go, notice } = useOS();
   const [answer, set] = useState<Suggestion>();
   const [loading, wait] = useState(false);
-  const [received, count] = useState(0);
+  const [phase, report] = useState("");
   const current =
     answer?.date === date && answer.version === version ? answer : undefined;
   const tasks = new Map(waiting.map((t) => [t.id, t]));
@@ -30,7 +31,7 @@ export function useTaskSuggestions(waiting: Task[]) {
   async function request() {
     if (loading || busy) return;
     wait(true);
-    count(0);
+    report("等待任务推荐");
     try {
       const result = await aiRequest<Suggestion>(
         "recommend",
@@ -41,7 +42,7 @@ export function useTaskSuggestions(waiting: Task[]) {
           force: active,
         },
         (event) => {
-          if (event.type === "progress") count(event.count);
+          report(phaseLabel(event));
         },
       );
       set(result);
@@ -75,9 +76,7 @@ export function useTaskSuggestions(waiting: Task[]) {
     >
       {loading ? <RefreshCw className="spin" /> : <Sparkles />}
       {loading
-        ? received
-          ? "挑选中 · " + received
-          : "挑选中"
+        ? "挑选中"
         : active
           ? "重新推荐"
           : settings.configured
@@ -85,33 +84,39 @@ export function useTaskSuggestions(waiting: Task[]) {
             : "推荐任务"}
     </button>
   );
-  const summary = active && current && (
-    <div className="suggest-summary" role="status">
-      <div className="row">
-        <strong>
-          {current.source === "ai" ? "AI 推荐" : "规则推荐"} · {picks.length} 项
-        </strong>
-        <button className="text-btn" onClick={() => set(undefined)}>
-          查看全部
-        </button>
-      </div>
-      <span>
-        {short(date)}已有 {current.openCount} 项待办
-        {current.fixedMinutes > 0
-          ? "，固定时段共 " + current.fixedMinutes + " 分钟"
-          : ""}
-      </span>
-      {current.source !== "ai" && (
-        <div>
-          {current.source === "unavailable"
-            ? "AI 未返回可用结果，已改用规则。"
-            : "按截止日和重要性排序。"}
-          <button className="text-btn" onClick={() => go("settings")}>
-            {current.source === "rules" ? "配置 AI" : "检查 AI 设置"}
+  const summary = loading ? (
+    <AIProgress label={phase} />
+  ) : (
+    active &&
+    current && (
+      <div className="suggest-summary" role="status">
+        <div className="row">
+          <strong>
+            {current.source === "ai" ? "AI 推荐" : "规则推荐"} · {picks.length}{" "}
+            项
+          </strong>
+          <button className="text-btn" onClick={() => set(undefined)}>
+            查看全部
           </button>
         </div>
-      )}
-    </div>
+        <span>
+          {short(date)}已有 {current.openCount} 项待办
+          {current.fixedMinutes > 0
+            ? "，固定时段共 " + current.fixedMinutes + " 分钟"
+            : ""}
+        </span>
+        {current.source !== "ai" && (
+          <div>
+            {current.source === "unavailable"
+              ? "AI 未返回可用结果，已改用规则。"
+              : "按截止日和重要性排序。"}
+            <button className="text-btn" onClick={() => go("settings")}>
+              {current.source === "rules" ? "配置 AI" : "检查 AI 设置"}
+            </button>
+          </div>
+        )}
+      </div>
+    )
   );
   return { active, picks, summary, trigger, placed };
 }

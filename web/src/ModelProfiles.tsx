@@ -1,5 +1,5 @@
 import { Boxes, ChevronDown, Plus, Sparkles, Trash2 } from "lucide-react";
-import type { Config, Routing, Profile, Selection } from "./model";
+import type { Config, Routing, Profile, Selection, Thinking } from "./model";
 import "./models.css";
 
 const providers = {
@@ -20,7 +20,50 @@ const features = [
   ["annotation", "批注识别"],
   ["merge", "笔记合并"],
 ] as const;
-const standard = { profile: "default", model: "" };
+const levels: Record<Thinking, string> = {
+  default: "模型默认",
+  off: "关闭",
+  low: "低",
+  medium: "中",
+  high: "高",
+};
+export function defaultLevel(
+  service: Pick<Config, "provider" | "thinking">,
+): Thinking {
+  return (
+    service.thinking ?? (service.provider === "deepseek" ? "off" : "default")
+  );
+}
+export function ThinkingSelect({
+  label,
+  value,
+  inherit,
+  onChange,
+}: {
+  label: string;
+  value?: Thinking;
+  inherit?: Thinking;
+  onChange: (level: Thinking | undefined) => void;
+}) {
+  return (
+    <select
+      className="thinking-select"
+      aria-label={label}
+      value={value ?? ""}
+      onChange={(event) =>
+        onChange((event.target.value || undefined) as Thinking | undefined)
+      }
+    >
+      {inherit && <option value="">跟随服务 · {levels[inherit]}</option>}
+      {Object.entries(levels).map(([v, name]) => (
+        <option key={v} value={v}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+const standard: Selection = { profile: "default", model: "" };
 export const blankModels: Routing = { profiles: [], routes: {}, revision: "" };
 export function ModelProfiles({
   config,
@@ -36,7 +79,8 @@ export function ModelProfiles({
   const { profiles, routes } = data;
   const choose = (task: string, value: Selection) => {
     const next = { ...routes };
-    if (value.profile === "default" && !value.model) delete next[task];
+    if (value.profile === "default" && !value.model && !value.thinking)
+      delete next[task];
     else next[task] = value;
     onChange({ ...data, routes: next });
   };
@@ -133,6 +177,7 @@ export function ModelProfiles({
                     onChange={(e) =>
                       set({
                         provider: e.target.value as Config["provider"],
+                        thinking: undefined,
                         model: "",
                         key: "",
                         base: "",
@@ -185,6 +230,14 @@ export function ModelProfiles({
                   />
                 </label>
               </div>
+              <label>
+                思考强度
+                <ThinkingSelect
+                  label={(p.label || "服务 " + (i + 1)) + "思考强度"}
+                  value={defaultLevel(p)}
+                  onChange={(thinking) => set({ thinking })}
+                />
+              </label>
               <button
                 type="button"
                 className="danger"
@@ -204,7 +257,7 @@ export function ModelProfiles({
           </h3>
           <small>
             已单独设置 {Object.keys(routes).length}{" "}
-            项。模型名称留空时跟随所选服务。
+            项。模型名称留空时跟随所选服务。可为每项功能单独设置思考强度。
           </small>
         </div>
       </div>
@@ -227,7 +280,7 @@ export function ModelProfiles({
                 aria-label={title + "服务"}
                 value={r.profile}
                 onChange={(e) =>
-                  choose(task, { profile: e.target.value, model: "" })
+                  choose(task, { ...r, profile: e.target.value, model: "" })
                 }
               >
                 <option value="default">
@@ -249,6 +302,12 @@ export function ModelProfiles({
                     : (vision && config.visionModel) || config.model
                 }
                 onChange={(e) => choose(task, { ...r, model: e.target.value })}
+              />
+              <ThinkingSelect
+                label={title + "思考强度"}
+                value={r.thinking}
+                inherit={defaultLevel(current ?? config)}
+                onChange={(thinking) => choose(task, { ...r, thinking })}
               />
             </div>
           );

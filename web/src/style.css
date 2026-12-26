@@ -2014,3 +2014,29 @@ form label.tick-option {
   line-height: 1.6;
   margin-top: 8px;
 }
+
+.ai-wait {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 7px;
+  margin: 8px 0 12px;
+  color: var(--blue);
+  font-size: 13px;
+}
+.ai-wait > div {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.ai-wait time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.ai-wait progress {
+  width: 100%;
+  display: block;
+  height: 7px;
+  accent-color: var(--blue);
+}

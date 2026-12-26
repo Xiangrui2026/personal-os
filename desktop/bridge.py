@@ -216,6 +216,10 @@ START_REQUEST = """
             if (event.type==='error') throw event.status;
             if (event.type==='done') return event.value;
             if (event.type==='stage') { stage=event.label;count=0; }
+            if (event.type==='thinking') {
+              window[key]=JSON.stringify({progress:stage+' · 模型正在思考 · '+event.bytes+' 字节'});
+              continue;
+            }
             if (event.type==='progress') count=event.count;
             if (event.type==='delta') count+=event.text.length;
             window[key]=JSON.stringify({progress:stage+(count?' · '+count+' 字':'')});
@@ -254,8 +258,8 @@ START_REQUEST = """
       return {entries:b.board.diary.filter(e=>inside(e.date)),reports};
     }
     if (action==='summary') {
-      const result=await window.osSummary(payload, count=>{
-        window[key]=JSON.stringify({progress:count});
+      const result=await window.osSummary(payload, (count,phase)=>{
+        window[key]=JSON.stringify({progress:count,phase});
       });
       await check();
       return result;
@@ -366,7 +370,9 @@ class Bridge(QObject):
             ensure_ascii=True,
         )
         generation = self.generation
-        timeout = 12 if action == "verify" else (360 if action == "reading" else 240)
+        timeout = (
+            12 if action == "verify" else 660 if action in ("reading", "summary") else 240
+        )
         deadline = time.monotonic() + timeout
 
         def wait():
@@ -391,7 +397,9 @@ class Bridge(QObject):
                 QTimer.singleShot(180, self, wait)
                 return
             if "progress" in result and action == "summary":
-                self.progress.emit(f"正在总结 Idea · 已收到 {result['progress']} 字")
+                deadline = time.monotonic() + timeout
+                phase = result.get("phase") or f"已收到 {result['progress']} 字"
+                self.progress.emit(f"正在总结 Idea · {phase}")
                 QTimer.singleShot(200, self, wait)
                 return
             if "error" in result:

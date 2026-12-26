@@ -26,6 +26,7 @@ function failure(status: number) {
 export type LiveEvent =
   | { type: "delta"; text: string }
   | { type: "progress"; count: number }
+  | { type: "thinking"; bytes: number }
   | { type: "stage"; label: string };
 export type LiveHandler = (event: LiveEvent) => void;
 async function receive<T>(res: Response, update: LiveHandler): Promise<T> {
@@ -45,7 +46,8 @@ async function receive<T>(res: Response, update: LiveHandler): Promise<T> {
         const event = JSON.parse(line.slice(5));
         if (event.type === "done") return event.value as T;
         if (event.type === "error") throw failure(event.status);
-        if (["delta", "stage", "progress"].includes(event.type)) update(event);
+        if (["delta", "stage", "progress", "thinking"].includes(event.type))
+          update(event);
       }
       if (chunk.done) throw broken();
     }

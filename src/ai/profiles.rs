@@ -29,6 +29,8 @@ pub struct Routing {
 struct Profile {
     id: String,
     label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking: Option<Thinking>,
     provider: String,
     base: String,
     model: String,
@@ -39,6 +41,8 @@ struct Profile {
 #[serde(deny_unknown_fields)]
 struct Selection {
     profile: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking: Option<Thinking>,
     #[serde(default)]
     model: String,
 }
@@ -96,19 +100,22 @@ pub(super) fn prepare(s: &App, id: &str, mut update: Routing) -> Result<Vec<u8>>
             base: p.base.clone(),
             ..Config::default()
         })?;
+        validate_level(p.thinking)?;
         if p.key.is_empty() {
             let previous = old
                 .profiles
                 .iter()
                 .find(|v| v.id == p.id && v.provider == p.provider && v.base == p.base)
                 .ok_or(BAD)?;
-            p.key.clone_from(&previous.key)
+            p.key.clone_from(&previous.key);
+            p.thinking = p.thinking.or(previous.thinking);
         }
         if p.key.is_empty() || p.key.len() > 4096 || !p.key.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(BAD);
         }
     }
     for route in update.routes.values() {
+        validate_level(route.thinking)?;
         if (route.profile != "default" && !ids.contains(&route.profile))
             || (!route.model.is_empty() && !valid_model(&route.model))
         {
@@ -142,11 +149,13 @@ pub(super) fn resolve(s: &App, id: &str, feature: Feature) -> Result<(Config, St
             .into_iter()
             .find(|p| p.id == selection.profile)
             .ok_or(Status::PRECONDITION_FAILED)?;
+        cfg.thinking = p.thinking;
         cfg.provider = p.provider;
         cfg.base = p.base;
         cfg.model = p.model;
         key = p.key;
     }
+    cfg.thinking = selection.thinking.or(cfg.thinking);
     if !selection.model.is_empty() {
         cfg.model.clone_from(&selection.model)
     }
@@ -167,8 +176,8 @@ mod tests {
         let s = crate::service(true, ":memory:").unwrap();
         let id = "12345678123456781234567812345678";
         let mut form = json!({"config":Config::default(),"key":"default-key","remove":false,
-          "models":{"profiles":[{"id":id,"label":"阅读","model":"long","provider":"openai","base":"","key":"extra-key"}],
-            "routes":{"translate":{"profile":id},"daily":{"profile":id,"model":"large"},"classify":{"profile":"default","model":"small"}}}});
+          "models":{"profiles":[{"id":id,"label":"阅读","thinking":"medium","model":"long","provider":"openai","base":"","key":"extra-key"}],
+            "routes":{"translate":{"profile":id},"daily":{"profile":id,"model":"large","thinking":"high"},"classify":{"profile":"default","model":"small"}}}});
         let save = |v: &Value| {
             update(
                 State(s.clone()),
@@ -186,6 +195,18 @@ mod tests {
             "default-key"
         );
         assert_eq!(resolve(&s, "a", Feature::Translate).unwrap().1, "extra-key");
+        assert_eq!(
+            level(&resolve(&s, "a", Feature::Daily).unwrap().0),
+            Thinking::High
+        );
+        assert_eq!(
+            level(&resolve(&s, "a", Feature::Translate).unwrap().0),
+            Thinking::Medium
+        );
+        assert_eq!(
+            level(&resolve(&s, "a", Feature::Classify).unwrap().0),
+            Thinking::Off
+        );
         assert_eq!(save(&form).await.unwrap_err(), Status::CONFLICT);
         form["models"] = view["models"].clone();
         form["key"] = json!("");

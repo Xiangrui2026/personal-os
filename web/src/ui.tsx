@@ -36,7 +36,7 @@ export type Context = Snapshot & {
   open: (m: Dialog | null) => void;
   notice: (s: string) => void;
   classify: (date: string, added?: string) => void;
-  sorting?: { date: string; received: number };
+  sorting?: { date: string; received: number; phase: string };
   save: (fn: (b: Board) => void, msg?: string) => Promise<boolean>;
   busy: boolean;
 };

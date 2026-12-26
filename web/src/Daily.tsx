@@ -1,3 +1,4 @@
+import { AIProgress } from "./AIProgress";
 import { PhoneToday } from "./PhoneToday";
 import { DayReview } from "./DayReview";
 import { TimeChart, breakdown, palette, type View } from "./TimeChart";
@@ -571,6 +572,7 @@ export function Daily() {
               {hide ? "显示全部" : "隐藏已完成"}
             </button>
           </div>
+          {thinking && <AIProgress label={sorting.phase} />}
           <div className="quadrants">
             {quadrant.map((name, i) => {
               const list = items.filter(

@@ -1,3 +1,4 @@
+import { AIProgress, phaseLabel } from "./AIProgress";
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
@@ -456,10 +457,7 @@ export function Drafts() {
             refresh();
           }
           stage(
-            label +
-              (event.type === "progress"
-                ? " · 已接收 " + event.count + " 字"
-                : ""),
+            event.type === "stage" ? label : label + " · " + phaseLabel(event),
           );
         },
       );
@@ -575,12 +573,7 @@ export function Drafts() {
           </div>
         </section>
       ) : (
-        busy && (
-          <p role="status" className="draft-status">
-            <LoaderCircle className="spin" />
-            {job}
-          </p>
-        )
+        busy && <AIProgress label={job} />
       )}
       {(error || loadError) && (
         <p className="warning" role="alert">

@@ -70,6 +70,7 @@ async fn start() -> (App, Arc<Fixture>, JoinHandle<()>) {
                 use std::sync::atomic::Ordering::SeqCst;
                 assert_eq!(headers["authorization"], "Bearer test-key");
                 assert_eq!(req["stream"], true);
+                assert_eq!(req["reasoning_effort"], "high");
                 f.received.lock().unwrap().push(req.clone());
                 let parts = &req["messages"][1]["content"];
                 if parts.is_array() {
@@ -111,7 +112,7 @@ async fn start() -> (App, Arc<Fixture>, JoinHandle<()>) {
     let mut s = crate::service(true, ":memory:").unwrap();
     Arc::get_mut(&mut s).unwrap().test_api = Some(url.parse().unwrap());
     let update=serde_json::from_value(json!({"key":"test-key","remove":false,
-        "config":{"provider":"openai","base":"","model":"test-text","visionModel":"test-vision","autoSort":false,"autoReview":true}})).unwrap();
+        "config":{"provider":"openai","base":"","model":"test-text","thinking":"high","visionModel":"test-vision","autoSort":false,"autoReview":true}})).unwrap();
     ai::update(State(s.clone()), user(), Json(update))
         .await
         .unwrap();

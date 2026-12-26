@@ -484,6 +484,9 @@ class ReadingRoom(QMainWindow):
         ):
             return
         self.set_busy(True)
+        self.status.setText("正在合并笔记与批注，长思考可能需要几分钟…")
+        self.progress.setRange(0, 0)
+        self.progress.show()
 
         def saved(item):
             self.render_record(item)
@@ -612,6 +615,7 @@ class ReadingRoom(QMainWindow):
             ):
                 complete(self.record)
             else:
+                self.progress.setRange(0, 0)
                 self.status.setText("正在整理各页并生成中文摘要…")
                 self.request(
                     "summary",

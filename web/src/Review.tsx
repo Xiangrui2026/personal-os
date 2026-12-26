@@ -1,6 +1,11 @@
 import { usePersonalReview } from "./PersonalReview";
 import { paginate } from "./Pager";
-import { ModelProfiles, blankModels } from "./ModelProfiles";
+import {
+  ModelProfiles,
+  blankModels,
+  ThinkingSelect,
+  defaultLevel,
+} from "./ModelProfiles";
 import { DesktopAction } from "./DesktopTools";
 import { Devices } from "./Devices";
 import { useReviewStream } from "./ReviewStream";
@@ -448,6 +453,7 @@ export function Preferences() {
       ...cfg,
       provider,
       visionModel: "",
+      thinking: undefined,
       model:
         provider === "openai"
           ? "gpt-4o-mini"
@@ -535,6 +541,18 @@ export function Preferences() {
             value={cfg.model}
             onChange={(e) => set({ ...cfg, model: e.target.value })}
           />
+        </label>
+        <label>
+          思考强度
+          <ThinkingSelect
+            label="默认服务思考强度"
+            value={defaultLevel(cfg)}
+            onChange={(thinking) => set({ ...cfg, thinking })}
+          />
+          <small>
+            强度越高，等待时间和费用可能越高。DeepSeek
+            的低、中、高均为开启。若接口明确拒绝思考参数，将尝试使用模型默认设置。
+          </small>
         </label>
         <label>
           草稿视觉模型（可选）

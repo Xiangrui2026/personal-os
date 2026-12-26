@@ -1,3 +1,4 @@
+import { AIProgress, phaseLabel } from "./AIProgress";
 import { useState } from "react";
 import { aiRequest } from "./api";
 import { RichView } from "./Markdown";
@@ -19,9 +20,7 @@ export function useReviewStream(key: string) {
         set({
           key,
           label:
-            event.type === "progress"
-              ? label + " · 已接收 " + event.count + " 字"
-              : label,
+            event.type === "stage" ? label : label + " · " + phaseLabel(event),
           text,
         });
       });
@@ -33,7 +32,7 @@ export function useReviewStream(key: string) {
   const preview =
     live?.key === key ? (
       <div className="review-stream">
-        <small role="status">{live.label}…</small>
+        <AIProgress label={live.label} />
         {live.text && <RichView value={live.text} />}
       </div>
     ) : null;

@@ -1,3 +1,4 @@
+import { AIProgress } from "./AIProgress";
 import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -307,7 +308,7 @@ export function PhoneToday({
   habits,
   timeline,
 }: Props) {
-  const { date, go, settings } = useOS();
+  const { date, go, settings, sorting } = useOS();
   const daily = items.filter((r) => r.daily);
   const done = items.filter((r) => r.done).length;
   return (
@@ -330,6 +331,7 @@ export function PhoneToday({
           {hide ? "显示全部" : "隐藏已完成"}
         </button>
       </div>
+      {thinking && sorting && <AIProgress label={sorting.phase} />}
       <div className="phone-matrix" role="group" aria-label="四象限任务">
         {quadrant.map((_, index) => {
           const part = items

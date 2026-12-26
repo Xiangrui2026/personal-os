@@ -1,3 +1,4 @@
+import { AIProgress, phaseLabel } from "./AIProgress";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
@@ -472,7 +473,13 @@ function Detail({
         (event) => {
           if (event.type === "stage") label = event.label;
           if (event.type === "delta") text += event.text;
-          show({ label, text });
+          show({
+            label:
+              event.type === "stage"
+                ? label
+                : label + " · " + phaseLabel(event),
+            text,
+          });
         },
       );
       setEntry(next);
@@ -577,10 +584,11 @@ function Detail({
           <>
             <div className="lib-state">
               <Sparkles />
-              {live?.label ?? statusText[entry.mergeStatus]}
+              {live ? "正在整理" : statusText[entry.mergeStatus]}
               {entry.autoMerge && <span>自动整理已开启</span>}
             </div>
-            {entry.mergeStatus === "failed" && (
+            {live && <AIProgress label={live.label} />}
+            {!live && entry.mergeStatus === "failed" && (
               <p className="muted">
                 上次整理没有完成，原始记录已保留。请核对模型和密钥，带图片的批注需要视觉模型。
               </p>

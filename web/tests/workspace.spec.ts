@@ -1168,8 +1168,19 @@ test("review displays streamed Markdown before completion, drops interrupted out
       );
       const stream = new ReadableStream({
         start(c) {
-          c.enqueue(bytes.slice(0, bytes.length - 11));
-          c.enqueue(bytes.slice(bytes.length - 11));
+          c.enqueue(
+            new TextEncoder().encode(
+              'data: {"type":"thinking","bytes":1234}\n\n',
+            ),
+          );
+          window.addEventListener(
+            "test:visible",
+            () => {
+              c.enqueue(bytes.slice(0, bytes.length - 11));
+              c.enqueue(bytes.slice(bytes.length - 11));
+            },
+            { once: true },
+          );
           window.addEventListener("test:close", () => c.close(), {
             once: true,
           });
@@ -1183,6 +1194,14 @@ test("review displays streamed Markdown before completion, drops interrupted out
   await p.goto("/#daily");
   const panel = p.getByRole("region", { name: "每日复盘" });
   await button(p, "更新当天复盘").click();
+  const thinking = panel.getByRole("progressbar", { name: "AI 处理进度" });
+  await expect(thinking).toBeVisible();
+  await expect(thinking).not.toHaveAttribute("value", /.*/);
+  await expect(panel.locator(".review-stream")).toContainText(
+    "模型正在思考 · 1,234 字节",
+  );
+  await expect(panel.locator(".review-stream time")).not.toHaveText("0:00");
+  await p.evaluate(() => window.dispatchEvent(new Event("test:visible")));
   await expect(panel.locator(".review-stream strong")).toHaveText("实时中文");
   await p.evaluate(() => {
     window.dispatchEvent(new Event("test:close"));

@@ -11,7 +11,7 @@ use crate::{
 };
 use axum::{Json, extract::State, http::HeaderMap, response::Response};
 use chrono::NaiveDate;
-use multi_llm_lib::{Event, Input, Kind, Model, Options};
+use multi_llm_lib::{Event, Fallback, Input, Kind, Model, Options, Thinking, Unsupported};
 use reqwest::Client;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,8 @@ const INVALID: Status = Status::UNPROCESSABLE_ENTITY;
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<Thinking>,
     pub model: String,
     #[serde(default)]
     pub vision_model: String,
@@ -39,6 +41,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             provider: "deepseek".into(),
+            thinking: None,
             model: "deepseek-flash".into(),
             vision_model: String::new(),
             base: String::new(),
@@ -99,6 +102,10 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
         cfg.base.clear()
     }
     endpoint(&cfg)?;
+    if cfg.thinking.is_none() && cfg.provider == old.provider && cfg.base == old.base {
+        cfg.thinking = old.thinking;
+    }
+    validate_level(cfg.thinking)?;
     let key = if u.key.is_empty() && old.provider == cfg.provider && old.base == cfg.base {
         previous
     } else {
@@ -139,6 +146,25 @@ pub async fn update(State(s): State<App>, user: User, Json(u): Json<Update>) -> 
     Ok(Status::NO_CONTENT)
 }
 
+fn validate_level(level: Option<Thinking>) -> Result<()> {
+    if matches!(
+        level,
+        None | Some(
+            Thinking::Default | Thinking::Off | Thinking::Low | Thinking::Medium | Thinking::High
+        )
+    ) {
+        Ok(())
+    } else {
+        Err(BAD)
+    }
+}
+fn level(cfg: &Config) -> Thinking {
+    cfg.thinking.unwrap_or(if cfg.provider == "deepseek" {
+        Thinking::Off
+    } else {
+        Thinking::Default
+    })
+}
 fn endpoint(cfg: &Config) -> Result<()> {
     if !matches!(
         cfg.provider.as_str(),
@@ -155,8 +181,8 @@ pub fn client() -> reqwest::ClientBuilder {
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .connect_timeout(Duration::from_secs(8))
-        .read_timeout(Duration::from_secs(75))
-        .timeout(Duration::from_secs(210))
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(600))
 }
 pub async fn complete(
     s: &App,
@@ -218,15 +244,51 @@ pub(crate) async fn request(
     } else {
         model
     };
+    let options = Options::default()
+        .thinking(level(&cfg))
+        .allow_fallback(Fallback::compatible())
+        .idle_timeout(Duration::from_secs(300))
+        .timeout(Duration::from_secs(600));
+    let options = if cfg.provider == "custom" {
+        options.allow_gateway_response()
+    } else {
+        options
+    };
     let mut count = 0;
+    let mut last = None;
     let out = model
-        .send(instruction, content, &Options::default(), |event| {
-            let delta = match event {
-                Event::Receiving { delta, .. } => delta,
-                _ => String::new(),
-            };
-            count += delta.chars().count();
-            stream::progress(delta, count, show_text)
+        .send(instruction, content, &options, |event| {
+            let mut thinking = None;
+            let mut status = None;
+            let mut text = String::new();
+            match event {
+                Event::Thinking { bytes }
+                    if last.is_none_or(|t: std::time::Instant| {
+                        t.elapsed() >= Duration::from_secs(1)
+                    }) =>
+                {
+                    last = Some(std::time::Instant::now());
+                    thinking = Some(bytes);
+                }
+                Event::Degraded {
+                    feature: Unsupported::Thinking,
+                } => status = Some("接口不支持此强度，改用模型默认设置"),
+                Event::Degraded { .. } => status = Some("接口不支持流式输出，等待完整回复"),
+                Event::Receiving { delta, .. } => {
+                    count += delta.chars().count();
+                    text = delta;
+                }
+                _ => {}
+            }
+            async move {
+                if let Some(bytes) = thinking {
+                    stream::thinking(bytes).await;
+                }
+                if let Some(label) = status {
+                    stream::stage(label).await;
+                }
+                stream::progress(text, count, show_text).await
+            }
         })
         .await
         .map_err(|err| match err.kind {

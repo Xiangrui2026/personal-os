@@ -94,7 +94,9 @@ export type Snapshot = {
   version: number;
   demo: boolean;
 };
+export type Thinking = "default" | "off" | "low" | "medium" | "high";
 export type Config = {
+  thinking?: Thinking;
   provider: "deepseek" | "openai" | "custom" | "anthropic";
   model: string;
   visionModel?: string;
@@ -103,12 +105,15 @@ export type Config = {
   autoReview: boolean;
   dailyPrompt: string;
 };
-export type Profile = Pick<Config, "provider" | "model" | "base"> & {
+export type Profile = Pick<
+  Config,
+  "provider" | "model" | "base" | "thinking"
+> & {
   id: string;
   label: string;
   key?: string;
 };
-export type Selection = { profile: string; model: string };
+export type Selection = { profile: string; model: string; thinking?: Thinking };
 export type Routing = {
   profiles: Profile[];
   routes: Record<string, Selection>;

@@ -213,6 +213,7 @@ class Fixture(SimpleHTTPRequestHandler):
             self.end_headers()
             for event in [
                 {"type": "stage", "label": "正在翻译"},
+                {"type": "thinking", "bytes": 512},
                 {"type": "delta", "text": "晶体"},
                 {"type": "done", "value": result},
             ]:

@@ -76,7 +76,10 @@
   width: 100%;
 }
 .model-task {
-  grid-template-columns: minmax(92px, 0.8fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-columns: minmax(90px, 0.8fr) minmax(0, 1fr) minmax(
+      0,
+      1fr
+    ) minmax(138px, 1fr);
   align-items: center;
   padding: 10px 14px;
 }
@@ -109,7 +112,10 @@
   padding: 7px 9px;
   background: white;
 }
-@media (max-width: 600px) {
+@media (max-width: 720px) {
+  .model-task .thinking-select {
+    grid-column: 1 / -1;
+  }
   .model-task {
     padding: 12px;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

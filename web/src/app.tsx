@@ -1,3 +1,4 @@
+import { phaseLabel } from "./AIProgress";
 import { PhoneTools, PhoneNavigation, usePhone } from "./Phone";
 import { StartupBoundary } from "./Startup";
 import { useEffect, useRef, useState } from "react";
@@ -464,7 +465,11 @@ function App() {
       working(false);
     }
   }
-  const [sorting, setSorting] = useState<{ date: string; received: number }>();
+  const [sorting, setSorting] = useState<{
+    date: string;
+    received: number;
+    phase: string;
+  }>();
   const requestId = useRef(0);
   async function classify(date: string, added?: string) {
     const snapshot = latest.current;
@@ -490,14 +495,18 @@ function App() {
     }));
     if (!items.length) return notice("先添加任务或打卡");
     const id = ++requestId.current;
-    setSorting({ date, received: 0 });
+    setSorting({ date, received: 0, phase: "等待分类结果" });
     try {
       const answer = await aiRequest<number[]>(
         "classify",
         { date, items, force: !added },
         (event) => {
-          if (requestId.current === id && event.type === "progress")
-            setSorting({ date, received: event.count });
+          if (requestId.current === id)
+            setSorting({
+              date,
+              received: event.type === "progress" ? event.count : 0,
+              phase: phaseLabel(event),
+            });
         },
       );
       if (latest.current?.account !== snapshot.account) return;
@@ -673,7 +682,7 @@ declare global {
     osSnapshot?: unknown;
     osSummary?: (
       payload: { id: string; prompt: string },
-      progress: (count: number) => void,
+      progress: (count: number, phase?: string) => void,
     ) => Promise<unknown>;
     ReactNativeWebView?: { postMessage: (s: string) => void };
   }
@@ -691,6 +700,7 @@ window.osSummary = async (payload, progress) => {
   let count = 0;
   return aiRequest("summary", payload, (event) => {
     if (event.type === "delta") progress((count += event.text.length));
+    else progress(count, phaseLabel(event));
   });
 };
 createRoot(document.getElementById("root")!).render(

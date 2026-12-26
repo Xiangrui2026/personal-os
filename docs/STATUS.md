@@ -2,12 +2,12 @@
 
 ## 目标
 
-维护[第一版](v1.md)的计划、执行、记录与复盘。Windows 直接阅读 Zotero 论文和本机书籍，跨端检索双语摘要、AI 总结与笔记。Personal OS 和 Maggot Judge 共用独立的流式模型库。
+维护[第一版](v1.md)的计划、执行、记录与复盘。Windows 直接阅读 Zotero 论文和本机书籍，跨端检索双语摘要、AI 总结与笔记。Personal OS、Maggot Judge 和 Maggot Collect 共用独立的流式模型库。
 
 ## 不可违反的约束
 
 - 默认三端共用，必须登录 Maggot IAM。Windows 用 Qt 管理 Vault。Android 保留 React Native 与 AppWidget，只用 GitHub Actions 构建签名 APK。CLI 和 iPad 使用可撤销的专用令牌。
-- 每位用户使用个人密钥，按功能选择模型，AI 调用均流式。所有记录进入复盘。自动日报于北京时间 00:00 开始生成前一天的内容。
+- 每位用户使用个人密钥，按功能选择模型，AI 调用优先使用流式输出。所有记录进入复盘。自动日报于北京时间 00:00 开始生成前一天的内容。
 - 只读访问 Zotero。iCloud 书籍文件留在 Windows，保留原始笔记和批注。iPad 单份 PDF 最多 50 页、100 MiB。禁止提交密钥或私人材料。按功能分批测试、规范提交并推送。
 
 ## 已确认的证据
@@ -19,7 +19,7 @@
 - [文献与书籍](library.md)已支持分类、标签、双语摘要与 AI 总结联合检索，iPad 批注去重、合并、下载及复盘。服务端和浏览器已通过[集成检查](https://github.com/Xiangrui2026/personal-os/actions/runs/50407917738)。
 - [线上工作台](https://os.shitpool.click/#library)已部署[侧栏修复](https://github.com/Xiangrui2026/personal-os/actions/runs/50455512705)。720 和 800 像素高正常显示，520 像素高键盘仍可访问底部。[状态监控](https://status.shitpool.click)正常。连续保存、待排任务、零点日报和 [iPad 草稿](ipad-shortcuts.md)已回归。
 - [Android 0.1.8](https://github.com/Xiangrui2026/personal-os/releases/tag/android-v0.1.8) 在 Android 11 和 15 通过[启动](https://github.com/Xiangrui2026/personal-os/actions/runs/50409799345)与[工作台检查](https://github.com/Xiangrui2026/personal-os/actions/runs/50409799366)。手机支持可撤销的 90 天授权。
-- [共享库](https://github.com/Xiangrui2026/multi-llm-lib)已通过[发布预演](https://github.com/Xiangrui2026/multi-llm-lib/actions/runs/50328981495)。[Personal OS](https://github.com/Xiangrui2026/personal-os/actions/runs/50329675000) 与 [Maggot Judge](https://github.com/Xiangrui2026/maggot-judge/actions/runs/50330035351) 都直接依赖 Git 提交 `800a29f`。多密钥、按功能指定模型及原配置兼容已通过 CI。
+- [共享库 0.2.0](https://github.com/Xiangrui2026/multi-llm-lib/commit/7eeeaee491710024976fe5b0648b6274ff8fabf4)已通过[发布预演](https://github.com/Xiangrui2026/multi-llm-lib/actions/runs/51909965480)。三端使用相同的服务端路由，可按服务及功能调整思考强度，前端只显示思考字节数和等待时间。
 
 ## 未决问题
 
