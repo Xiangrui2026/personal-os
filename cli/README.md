@@ -1,6 +1,6 @@
 # Personal OS CLI
 
-个人脚本与 AI 助手使用相同的客户端。Windows 发行包中提供 `personalos.exe`，其他平台可直接运行 [personalos.py](personalos.py)，需要 Python 3.10 或以上，无第三方依赖。固定访问 `https://os.shitpool.click`，不跟随重定向。
+个人脚本与 AI 助手使用相同的客户端。直接运行 [personalos.py](personalos.py)（需要 Python 3.10 或以上，无第三方依赖），固定访问 `https://os.shitpool.click`，不跟随重定向。仓库内置对应的 Agent Skill：[`.agents/skills/personal-os/SKILL.md`](../.agents/skills/personal-os/SKILL.md)。
 
 ## 接入
 
@@ -17,7 +17,7 @@ Remove-Item Env:PERSONAL_OS_TOKEN
 
 ## 常用操作
 
-示例使用 Windows 可执行文件。运行 `personalos --help` 或 `personalos add-task --help` 获取参数。命令以北京时间计算日期，成功时向标准输出写一行 JSON。写入返回对应的 ID 或主题以及服务器版本号。
+示例使用 `python cli/personalos.py`（简写为 `personalos`）。运行 `python cli/personalos.py --help` 或 `python cli/personalos.py add-task --help` 获取参数。命令以北京时间计算日期，成功时向标准输出写一行 JSON。写入返回对应的 ID 或主题以及服务器版本号。
 
 ```powershell
 $goal = personalos add-goal "读完教材" --body "每周做一次习题" | ConvertFrom-Json

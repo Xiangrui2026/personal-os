@@ -8,7 +8,7 @@
 | --- | --- |
 | [Android 0.1.8 · APK](https://github.com/Xiangrui2026/personal-os/releases/download/android-v0.1.8/PersonalOS.apk) | Android 7.0 及以上。可直接覆盖安装。首次登录通过 IAM 验证，长按主屏可添加日程小组件。 |
 | [Web](https://os.shitpool.click/) | 直接登录。浏览器会按屏幕宽度切换布局。 |
-| [CLI](cli/README.md) | 通过个人访问令牌在命令行管理任务、日程和时间线。 |
+| [CLI](cli/README.md) | 通过个人访问令牌在命令行管理任务、日程和时间线，附带 [Agent Skill](.agents/skills/personal-os/SKILL.md)。 |
 
 在自己的 Android 手机上，登录时保留「在这台手机上保持登录 90 天」。旧会话的期限不变，下次认证后才生效。可在任一端「设置 → 已登录的手机」撤销，或在手机上退出 Personal OS。仅退出 IAM 不会撤销已授权的手机。网页勾选 IAM 的「信任此设备」后最长 5 天。
 
