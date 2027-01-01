@@ -15,10 +15,6 @@ const features = [
   ["draft", "草稿纸识别"],
   ["daily", "每日复盘"],
   ["review", "周期复盘"],
-  ["translate", "逐句翻译"],
-  ["paperSummary", "中文摘要"],
-  ["annotation", "批注识别"],
-  ["merge", "笔记合并"],
 ] as const;
 const levels: Record<Thinking, string> = {
   default: "模型默认",
@@ -264,7 +260,7 @@ export function ModelProfiles({
       <div className="model-matrix">
         {features.map(([task, title]) => {
           const r = routes[task] ?? standard;
-          const vision = task === "draft" || task === "annotation";
+          const vision = task === "draft";
           const current = profiles.find((p) => p.id === r.profile);
           return (
             <div

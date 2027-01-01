@@ -9,7 +9,7 @@
 - 聚焦 Web、Android 与 CLI，必须登录 Maggot IAM。Android 保留 React Native 与 AppWidget，只用 GitHub Actions 构建签名 APK。CLI 和 iPad 使用可撤销的专用令牌。
 - 每位用户使用个人密钥，按功能选择模型，AI 调用优先使用流式输出。所有记录进入复盘。自动日报于北京时间 00:00 开始生成前一天的内容。
 - iPad 单份 PDF 最多 50 页、100 MiB。禁止提交密钥或私人材料。按功能分批测试、规范提交并推送。
-- Windows Qt 桌面套壳、Obsidian Vault 同步及 Zotero 本地文库管理已从本项目剥离（Zotero 归属 `vault-altas`）。
+- Windows Qt 桌面套壳、Obsidian Vault 同步以及文献与书籍 / Zotero 管理已从本项目剥离（归属 `vault-altas`）。
 
 ## 已确认的证据
 
