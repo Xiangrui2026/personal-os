@@ -1,6 +1,5 @@
 import { SopLibrary, steps, noteOn } from "./Procedure";
 import { paginate } from "./Pager";
-import { DesktopAction } from "./DesktopTools";
 import { useCalendarQueue } from "./CalendarQueue";
 import { useMemo, useState, useEffect, useRef } from "react";
 import { GoalCard, planOverview } from "./GoalOverview";
@@ -404,7 +403,6 @@ export function Calendar() {
   return (
     <>
       <Section title="日历" subtitle="按天安排任务，排期不会改变截止日期。">
-        <DesktopAction action="agenda" />
         <button className="btn" onClick={() => open({ kind: "task" })}>
           <Plus />
           新建任务

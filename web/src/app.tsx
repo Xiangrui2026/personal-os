@@ -47,7 +47,6 @@ import { Plans, Calendar } from "./Plans";
 import { Ideas, Diary, Reviews, Preferences } from "./Review";
 import { Drafts } from "./Drafts";
 import { Library } from "./Library";
-import { DesktopTools } from "./DesktopTools";
 import { Forms } from "./Forms";
 import "./style.css";
 import "./phone.css";
@@ -229,7 +228,6 @@ function Sidebar({ close, logout }: { close: () => void; logout: () => void }) {
         ))}
       </nav>
       <div className="side-bottom">
-        <DesktopTools close={close} />
         {link("settings")}
         <div className="account">
           <span className="avatar">{Array.from(name)[0]?.toUpperCase()}</span>

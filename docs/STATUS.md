@@ -2,13 +2,14 @@
 
 ## 目标
 
-维护[第一版](v1.md)的计划、执行、记录与复盘。Windows 直接阅读 Zotero 论文和本机书籍，跨端检索双语摘要、AI 总结与笔记。Personal OS、Maggot Judge 和 Maggot Collect 共用独立的流式模型库。
+维护[第一版](v1.md)的计划、执行、记录与复盘，聚焦 Web 工作台、Android 客户端与 CLI，让日记和复盘在系统内完整闭环。Personal OS、Maggot Judge 和 Maggot Collect 共用独立的流式模型库。
 
 ## 不可违反的约束
 
-- 默认三端共用，必须登录 Maggot IAM。Windows 用 Qt 管理 Vault。Android 保留 React Native 与 AppWidget，只用 GitHub Actions 构建签名 APK。CLI 和 iPad 使用可撤销的专用令牌。
+- 聚焦 Web、Android 与 CLI，必须登录 Maggot IAM。Android 保留 React Native 与 AppWidget，只用 GitHub Actions 构建签名 APK。CLI 和 iPad 使用可撤销的专用令牌。
 - 每位用户使用个人密钥，按功能选择模型，AI 调用优先使用流式输出。所有记录进入复盘。自动日报于北京时间 00:00 开始生成前一天的内容。
-- 只读访问 Zotero。iCloud 书籍文件留在 Windows，保留原始笔记和批注。iPad 单份 PDF 最多 50 页、100 MiB。禁止提交密钥或私人材料。按功能分批测试、规范提交并推送。
+- iPad 单份 PDF 最多 50 页、100 MiB。禁止提交密钥或私人材料。按功能分批测试、规范提交并推送。
+- Windows Qt 桌面套壳、Obsidian Vault 同步及 Zotero 本地文库管理已从本项目剥离（Zotero 归属 `vault-altas`）。
 
 ## 已确认的证据
 
@@ -23,7 +24,7 @@
 
 ## 未决问题
 
-crates.io 首发还缺 `CARGO_REGISTRY_TOKEN`。Windows 包未签名，当前只接入 Zotero 个人文库。扫描论文需 OCR，复杂版面可能出现附页。未使用真实个人文库、Vault、付费 AI 密钥或实体 iPad 验收。90 天授权已验证期限和撤销，未持续使用满 90 天。
+crates.io 首发还缺 `CARGO_REGISTRY_TOKEN`。未使用真实付费 AI 密钥或实体 iPad 验收。90 天授权已验证期限和撤销，未持续使用满 90 天。
 
 ## 下一步
 

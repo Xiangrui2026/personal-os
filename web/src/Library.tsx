@@ -18,7 +18,6 @@ import {
   Tablet,
   X,
 } from "lucide-react";
-import { DesktopAction } from "./DesktopTools";
 import { api, aiRequest } from "./api";
 import { MarkdownEditor, RichView } from "./Markdown";
 import { clock, day, pageNames } from "./model";
@@ -776,12 +775,11 @@ export function Library() {
     <div className={"lib-page" + (mobile && choice ? " lib-focus" : "")}>
       <Section
         title={pageNames.library}
-        subtitle="在 Windows 阅读原文，在任意设备查找笔记和批注。"
+        subtitle="在任意设备记录、查找阅读笔记、摘要和批注。"
       >
         <button className="icon" aria-label="刷新文献" onClick={refresh}>
           <RefreshCw />
         </button>
-        <DesktopAction action="library" />
         <button className="primary" onClick={() => open({ type: "item" })}>
           <Plus />
           添加条目
@@ -904,8 +902,7 @@ export function Library() {
                 <LibraryBig />
                 <h2>{query ? "未找到相关内容" : "从一本书或一篇论文开始"}</h2>
                 <p>
-                  在 Windows 中连接 Zotero 或选择 iCloud
-                  文件夹。同步后，书目信息、中文摘要和阅读笔记会显示在这里。
+                  手动添加书目或论文，记录中文摘要、阅读笔记和 iPad 批注。
                 </p>
                 <button className="btn" onClick={() => open({ type: "item" })}>
                   <Plus />

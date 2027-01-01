@@ -6,7 +6,6 @@ import {
   ThinkingSelect,
   defaultLevel,
 } from "./ModelProfiles";
-import { DesktopAction } from "./DesktopTools";
 import { Devices } from "./Devices";
 import { useReviewStream } from "./ReviewStream";
 import { Tokens } from "./Tokens";
@@ -175,7 +174,6 @@ export function Diary() {
     <>
       <Section title="日记" subtitle="同一天的各个主题组成一篇日记。">
         <DateNav />
-        <DesktopAction action="sync" disabled={busy || unsaved} />
         <button
           className="primary"
           disabled={busy || !unsaved}
@@ -366,7 +364,6 @@ export function Reviews() {
         }
       >
         <DateNav />
-        <DesktopAction action="sync" />
         <button className="btn" onClick={() => go("drafts")}>
           <NotebookTabs />
           复盘草稿
